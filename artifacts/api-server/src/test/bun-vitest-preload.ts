@@ -1,3 +1,7 @@
+if (!process.env.DATABASE_PROVIDER) {
+  process.env.DATABASE_PROVIDER = "sqlite";
+}
+
 import { vi, mock } from "bun:test";
 import path from "node:path";
 import { pathToFileURL } from "node:url";

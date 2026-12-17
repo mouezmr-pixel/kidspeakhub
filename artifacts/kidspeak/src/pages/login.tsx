@@ -73,21 +73,41 @@ export default function Login() {
   const ar = language === "ar";
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background p-4">
+    <div className="min-h-screen flex items-center justify-center bg-background p-3 sm:p-4">
       <div
-        className="w-full rounded-2xl overflow-hidden"
+        className="w-full max-w-[780px] md:min-h-[540px] rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-2 border border-border"
         style={{
-          maxWidth: 780,
-          minHeight: 540,
-          display: "grid",
-          gridTemplateColumns: "1fr 1fr",
-          border: "0.5px solid hsl(var(--border))",
           direction: ar ? "rtl" : "ltr",
         }}
       >
-        {/* ── RIGHT (RTL) / LEFT (LTR): Brand panel (dark) ── */}
+        {/* ── Mobile compact brand banner ── */}
         <div
-          className="flex flex-col justify-between"
+          className="flex md:hidden items-center justify-between px-5 py-3.5 text-white"
+          style={{ background: "#0d1520" }}
+        >
+          <div>
+            <span
+              className="inline-block text-[10px] font-medium px-2.5 py-0.5 rounded-full"
+              style={{ color: "#F5A800", background: "rgba(245,168,0,0.14)" }}
+            >
+              {ar ? "أكاديمية اللغة" : "Language Academy"}
+            </span>
+            <p className="text-xs text-white/80 mt-1">
+              {ar ? "تابع تقدم طفلك بكل سهولة" : "Track your child's progress easily"}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLanguage(ar ? "en" : "ar")}
+            className="min-h-[36px] px-3 py-1 rounded-md text-xs font-semibold text-white/90 border border-white/20 hover:bg-white/10"
+          >
+            {ar ? "EN" : "AR"}
+          </button>
+        </div>
+
+        {/* ── RIGHT (RTL) / LEFT (LTR): Brand panel (dark desktop) ── */}
+        <div
+          className="hidden md:flex flex-col justify-between"
           style={{ background: "#0d1520", padding: "2.5rem 2rem" }}
         >
           <div>
@@ -135,13 +155,13 @@ export default function Login() {
 
         {/* ── Form panel ── */}
         <div
-          className="bg-background flex flex-col items-center justify-center"
-          style={{ padding: "2.5rem 2rem", position: "relative" }}
+          className="bg-background flex flex-col items-center justify-center relative px-5 py-7 sm:px-8 sm:py-10"
         >
-          {/* Language toggle — top corner */}
+          {/* Language toggle — desktop top corner */}
           <button
             type="button"
             onClick={() => setLanguage(ar ? "en" : "ar")}
+            className="hidden md:inline-flex items-center justify-center"
             style={{
               position: "absolute",
               top: 16,
@@ -150,7 +170,7 @@ export default function Login() {
               color: "hsl(var(--muted-foreground))",
               background: "transparent",
               border: "0.5px solid hsl(var(--border))",
-              borderRadius: 6, padding: "3px 10px",
+              borderRadius: 6, padding: "4px 10px",
               cursor: "pointer",
             }}
           >

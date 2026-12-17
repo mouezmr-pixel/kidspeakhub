@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Printer, X, GraduationCap, Users, UserCheck, Clock, CalendarDays } from "lucide-react";
 import { format } from "date-fns";
+import { formatDZD, formatLocalizedDate, formatPaymentNote } from "@/lib/format-currency";
 
 const BRAND_BLUE   = "#1B2E8F";
 const BRAND_YELLOW = "#F5A600";
@@ -25,8 +26,8 @@ function safeFmt(dateStr: string | null | undefined, locale: string): string {
 }
 
 // ── currency ────────────────────────────────────────────────────────────────────
-function fmtDZD(n: number): string {
-  return (n ?? 0).toLocaleString("fr-DZ", { minimumFractionDigits: 0, maximumFractionDigits: 2 }) + " د.ج";
+function fmtDZD(n: number, isAr = true): string {
+  return formatDZD(n, isAr ? "ar" : "en");
 }
 
 // ── build A4 print HTML ────────────────────────────────────────────────────────
@@ -303,17 +304,14 @@ export function EnrollmentReceiptModal({ paymentId, onClose, isAr }: EnrollmentR
 
   const safeDate = (d: string | null | undefined) => {
     if (!d) return null;
-    try {
-      const dt = new Date(d);
-      if (isNaN(dt.getTime())) return null;
-      return format(dt, "MMMM d, yyyy");
-    } catch { return null; }
+    const formatted = formatLocalizedDate(d, isAr, "long");
+    return formatted === "—" ? null : formatted;
   };
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent
-        className="p-0 overflow-hidden w-full max-w-2xl flex flex-col"
+        className="p-0 overflow-hidden w-full max-w-2xl flex flex-col [&>button:last-child]:hidden"
         style={{ maxHeight: "90vh" }}
         dir={dir}
       >
@@ -480,22 +478,22 @@ export function EnrollmentReceiptModal({ paymentId, onClose, isAr }: EnrollmentR
                     <div className="bg-gray-50 divide-y divide-gray-100">
                       <Row
                         label={receipt.levelName ? `${receipt.levelName} — ${lbl("Tuition Fee", "رسوم التسجيل")}` : lbl("Tuition Fee", "رسوم التسجيل")}
-                        value={fmtDZD(receipt.amountDue)}
+                        value={fmtDZD(receipt.amountDue, isAr)}
                       />
                       {receipt.discount > 0 && (
-                        <Row label={lbl("Discount", "تخفيض")} value={"− " + fmtDZD(receipt.discount)} valueClass="text-red-600" />
+                        <Row label={lbl("Discount", "تخفيض")} value={"− " + fmtDZD(receipt.discount, isAr)} valueClass="text-red-600" />
                       )}
                       {receipt.discount > 0 && (
-                        <Row label={lbl("Net Total", "المجموع بعد التخفيض")} value={fmtDZD(receipt.netTotal)} valueClass="font-black" />
+                        <Row label={lbl("Net Total", "المجموع بعد التخفيض")} value={fmtDZD(receipt.netTotal, isAr)} valueClass="font-black" />
                       )}
-                      <Row label={lbl("Amount Paid", "المبلغ المدفوع")} value={fmtDZD(receipt.amountPaid)} valueClass="text-emerald-700" />
+                      <Row label={lbl("Amount Paid", "المبلغ المدفوع")} value={fmtDZD(receipt.amountPaid, isAr)} valueClass="text-emerald-700" />
                       {receipt.paidAt && (
                         <Row label={lbl("Payment Date", "تاريخ الدفع")} value={safeDate(receipt.paidAt) ?? "—"} />
                       )}
                       <div className="grid grid-cols-2 px-4 py-3 text-sm font-black"
                         style={{ color: (receipt.balance ?? 0) > 0 ? "#dc2626" : "#16a34a" }}>
                         <span>{lbl("Remaining Balance", "الرصيد المتبقي")}</span>
-                        <span className="text-end">{fmtDZD(receipt.balance)}</span>
+                        <span className="text-end tabular-nums">{fmtDZD(receipt.balance, isAr)}</span>
                       </div>
                     </div>
                   </div>
@@ -535,7 +533,7 @@ export function EnrollmentReceiptModal({ paymentId, onClose, isAr }: EnrollmentR
 
                 {receipt.notes && (
                   <div className="text-sm text-gray-500 italic border-s-2 ps-3" style={{ borderColor: BRAND_YELLOW }}>
-                    {receipt.notes}
+                    {formatPaymentNote(receipt.notes, isAr)}
                   </div>
                 )}
 

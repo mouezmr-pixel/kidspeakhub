@@ -159,7 +159,18 @@ export default defineConfig(async ({ command }) => {
         "@": path.resolve(import.meta.dirname, "src"),
         "@assets": path.resolve(import.meta.dirname, "..", "..", "attached_assets"),
       },
-      dedupe: ["react", "react-dom"],
+      dedupe: ["react", "react-dom", "react/jsx-runtime", "react/jsx-dev-runtime"],
+    },
+    optimizeDeps: {
+      include: [
+        "react",
+        "react-dom",
+        "react/jsx-runtime",
+        "react/jsx-dev-runtime",
+        "@tanstack/react-query",
+        "@radix-ui/react-tabs",
+        "@radix-ui/react-dialog",
+      ],
     },
     root: path.resolve(import.meta.dirname),
     build: {

@@ -3,11 +3,11 @@
   "version": "0.0.0",
   "license": "MIT",
   "scripts": {
-    "dev": "npm run dev --workspace=@workspace/api-server",
-    "build": "npm run build --workspace=@workspace/kidspeak && npm run build --workspace=@workspace/api-server",
+    "dev": "bun run --cwd artifacts/api-server dev",
+    "build": "bun run --cwd artifacts/kidspeak build && bun run --cwd artifacts/api-server build",
     "start": "NODE_ENV=production node --enable-source-maps ./artifacts/api-server/dist/index.mjs",
     "typecheck:libs": "tsc --build",
-    "typecheck": "npm run typecheck:libs && npm run typecheck --workspace=@workspace/api-server && npm run typecheck --workspace=@workspace/kidspeak && npm run typecheck --workspace=@workspace/scripts"
+    "typecheck": "bun run typecheck:libs && bun run --cwd artifacts/api-server typecheck && bun run --cwd artifacts/kidspeak typecheck && bun run --cwd scripts typecheck"
   },
   "workspaces": [
     "artifacts/*",

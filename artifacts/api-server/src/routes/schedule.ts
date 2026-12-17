@@ -194,9 +194,9 @@ router.get("/schedule/my", requireAuth, requireScheduleRead, async (req: Request
   }
 
   // ── CONSULTATIONS (scheduled) ───────────────────────────────────────────────
-  if (user.role === "parent" || (staffHasBranch && ["admin", "psychologist"].includes(user.role))) {
+  if (user.role === "parent" || (staffHasBranch && ["admin", "branch_manager", "psychologist"].includes(user.role))) {
     const consultFilter =
-      user.role === "admin"
+      user.role === "admin" || user.role === "branch_manager"
         ? eq(consultationsTable.status, "approved")
         : user.role === "psychologist"
           ? and(eq(consultationsTable.psychologistId, user.id), eq(consultationsTable.status, "approved"))
@@ -484,7 +484,16 @@ router.put("/events/:id", requireAuth, requireEventsAdmin, async (req: Request, 
   if (isPaid !== undefined) updates.isPaid = Boolean(isPaid);
   if (price !== undefined) {
     const nextIsPaid = isPaid !== undefined ? Boolean(isPaid) : existing.isPaid;
-    updates.price = nextIsPaid && price ? Number.parseFloat(String(price)) : null;
+    if (nextIsPaid && price !== null && price !== "") {
+      const p = Number.parseFloat(String(price));
+      if (!Number.isFinite(p) || p < 0) {
+        res.status(400).json({ error: "Event price cannot be negative or invalid" });
+        return;
+      }
+      updates.price = p;
+    } else {
+      updates.price = null;
+    }
   }
 
   const [ev] = await db.update(eventsTable).set(updates).where(eq(eventsTable.id, id)).returning();

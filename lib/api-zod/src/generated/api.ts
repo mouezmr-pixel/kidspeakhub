@@ -53,11 +53,24 @@ export const LogoutResponse = zod.object({
 /**
  * @summary Get current user
  */
+export const ALL_USER_ROLES = [
+  "admin",
+  "teacher",
+  "parent",
+  "psychologist",
+  "accountant",
+  "photographer",
+  "designer",
+  "marketer",
+  "branch_manager",
+  "receptionist",
+] as const;
+
 export const GetMeResponse = zod.object({
   id: zod.number(),
   name: zod.string(),
   email: zod.string(),
-  role: zod.enum(["admin", "teacher", "parent", "psychologist", "accountant", "photographer", "designer", "marketer", "receptionist"]),
+  role: zod.enum(ALL_USER_ROLES),
   phone: zod.string().nullish(),
   phone2: zod.string().nullish(),
   profilePicture: zod.string().nullish(),
@@ -69,16 +82,14 @@ export const GetMeResponse = zod.object({
  * @summary List all users
  */
 export const ListUsersQueryParams = zod.object({
-  role: zod
-    .enum(["admin", "teacher", "parent", "psychologist", "accountant"])
-    .optional(),
+  role: zod.enum(ALL_USER_ROLES).optional(),
 });
 
 export const ListUsersResponseItem = zod.object({
   id: zod.number(),
   name: zod.string(),
   email: zod.string(),
-  role: zod.enum(["admin", "teacher", "parent", "psychologist", "accountant", "photographer", "designer", "marketer", "receptionist"]),
+  role: zod.enum(ALL_USER_ROLES),
   phone: zod.string().nullish(),
   phone2: zod.string().nullish(),
   profilePicture: zod.string().nullish(),
@@ -94,10 +105,20 @@ export const CreateUserBody = zod.object({
   name: zod.string(),
   email: zod.string().email(),
   password: zod.string(),
-  role: zod.enum(["admin", "teacher", "parent", "psychologist", "accountant", "photographer", "designer", "marketer", "receptionist"]),
+  role: zod.enum(ALL_USER_ROLES),
   phone: zod.string().nullish(),
   phone2: zod.string().nullish(),
   profilePicture: zod.string().nullish(),
+  bio: zod.string().nullish(),
+  specialization: zod.string().nullish(),
+  paymentType: zod.enum(["per_session", "monthly"]).nullish(),
+  payPerSession: zod.coerce.number().min(0).nullish(),
+  monthlySalary: zod.coerce.number().min(0).nullish(),
+  ccpNumber: zod.string().nullish(),
+  ccpKey: zod.string().nullish(),
+  rip: zod.string().nullish(),
+  branchId: zod.coerce.number().int().positive().nullish(),
+  customRoleId: zod.coerce.number().int().positive().nullish(),
   status: zod.enum(["active", "inactive"]).optional(),
   studentIds: zod
     .array(zod.number())
@@ -116,7 +137,7 @@ export const GetUserResponse = zod.object({
   id: zod.number(),
   name: zod.string(),
   email: zod.string(),
-  role: zod.enum(["admin", "teacher", "parent", "psychologist", "accountant", "photographer", "designer", "marketer", "receptionist"]),
+  role: zod.enum(ALL_USER_ROLES),
   phone: zod.string().nullish(),
   phone2: zod.string().nullish(),
   profilePicture: zod.string().nullish(),
@@ -134,13 +155,21 @@ export const UpdateUserParams = zod.object({
 export const UpdateUserBody = zod.object({
   name: zod.string().optional(),
   email: zod.string().optional(),
-  role: zod
-    .enum(["admin", "teacher", "parent", "psychologist", "accountant", "photographer", "designer", "marketer", "receptionist"])
-    .optional(),
+  role: zod.enum(ALL_USER_ROLES).optional(),
   password: zod.string().optional(),
   phone: zod.string().nullish(),
   phone2: zod.string().nullish(),
   profilePicture: zod.string().nullish(),
+  bio: zod.string().nullish(),
+  specialization: zod.string().nullish(),
+  paymentType: zod.enum(["per_session", "monthly"]).nullish(),
+  payPerSession: zod.coerce.number().min(0).nullish(),
+  monthlySalary: zod.coerce.number().min(0).nullish(),
+  ccpNumber: zod.string().nullish(),
+  ccpKey: zod.string().nullish(),
+  rip: zod.string().nullish(),
+  branchId: zod.coerce.number().int().positive().nullish(),
+  customRoleId: zod.coerce.number().int().positive().nullish(),
   status: zod.enum(["active", "inactive"]).optional(),
   studentIds: zod
     .array(zod.number())
@@ -152,7 +181,7 @@ export const UpdateUserResponse = zod.object({
   id: zod.number(),
   name: zod.string(),
   email: zod.string(),
-  role: zod.enum(["admin", "teacher", "parent", "psychologist", "accountant", "photographer", "designer", "marketer", "receptionist"]),
+  role: zod.enum(ALL_USER_ROLES),
   phone: zod.string().nullish(),
   phone2: zod.string().nullish(),
   profilePicture: zod.string().nullish(),
@@ -591,9 +620,18 @@ export const DeleteEvaluationResponse = zod.object({
 /**
  * @summary List payments
  */
+export const PAYMENT_STATUSES = [
+  "paid",
+  "partially_paid",
+  "overdue",
+  "pending",
+  "cancelled",
+  "refunded",
+] as const;
+
 export const ListPaymentsQueryParams = zod.object({
   studentId: zod.coerce.number().optional(),
-  status: zod.enum(["paid", "partially_paid", "overdue", "pending"]).optional(),
+  status: zod.enum(PAYMENT_STATUSES).optional(),
   levelId: zod.coerce.number().optional(),
 });
 
@@ -603,8 +641,9 @@ export const ListPaymentsResponseItem = zod
     studentId: zod.number(),
     levelId: zod.number().nullish(),
     amountDue: zod.number(),
+    discount: zod.number().optional(),
     amountPaid: zod.number(),
-    status: zod.enum(["paid", "partially_paid", "overdue", "pending"]),
+    status: zod.enum(PAYMENT_STATUSES),
     dueDate: zod.coerce.date(),
     paidAt: zod.coerce.date().nullish(),
     notes: zod.string().nullish(),
@@ -626,8 +665,9 @@ export const CreatePaymentBody = zod.object({
   studentId: zod.number(),
   levelId: zod.number().nullish(),
   amountDue: zod.number(),
+  discount: zod.number().min(0).optional(),
   amountPaid: zod.number(),
-  status: zod.enum(["paid", "partially_paid", "overdue", "pending"]),
+  status: zod.enum(PAYMENT_STATUSES),
   dueDate: zod.union([zod.coerce.date(), zod.literal(""), zod.null(), zod.undefined()]).optional().nullable(),
   notes: zod.string().nullish(),
 });
@@ -645,8 +685,9 @@ export const GetPaymentResponse = zod
     studentId: zod.number(),
     levelId: zod.number().nullish(),
     amountDue: zod.number(),
+    discount: zod.number().optional(),
     amountPaid: zod.number(),
-    status: zod.enum(["paid", "partially_paid", "overdue", "pending"]),
+    status: zod.enum(PAYMENT_STATUSES),
     dueDate: zod.coerce.date(),
     paidAt: zod.coerce.date().nullish(),
     notes: zod.string().nullish(),
@@ -672,7 +713,7 @@ export const UpdatePaymentBody = zod.object({
   amountDue: zod.number().positive().optional(),
   discount: zod.number().min(0).optional(),
   dueDate: zod.string().optional(),
-  status: zod.enum(["paid", "partially_paid", "overdue", "pending"]).optional(),
+  status: zod.enum(PAYMENT_STATUSES).optional(),
   notes: zod.string().nullish(),
   paidAt: zod.coerce.date().nullish(),
 });
@@ -682,8 +723,9 @@ export const UpdatePaymentResponse = zod.object({
   studentId: zod.number(),
   levelId: zod.number().nullish(),
   amountDue: zod.number(),
+  discount: zod.number().optional(),
   amountPaid: zod.number(),
-  status: zod.enum(["paid", "partially_paid", "overdue", "pending"]),
+  status: zod.enum(PAYMENT_STATUSES),
   dueDate: zod.coerce.date(),
   paidAt: zod.coerce.date().nullish(),
   notes: zod.string().nullish(),

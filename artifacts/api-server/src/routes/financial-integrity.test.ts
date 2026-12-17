@@ -400,18 +400,24 @@ describe("Financial Integrity — Payments, Discounts, Transactions, Expenses, S
       expect(fetched.body.balance).toBe(4500);
       expect(fetched.body.status).toBe("partially_paid");
 
-      // Excessive discount (> amountDue) clamps netTotal & balance to 0 everywhere including /receipt
+      // Excessive discount (> amountDue) is strictly rejected with 400
       const overDiscount = await authMutate("put", `/api/payments/${pid}`, ids.accountantToken).send({
         discount: 15000,
       });
-      expect(overDiscount.status).toBe(200);
-      expect(overDiscount.body.netTotal).toBe(0);
-      expect(overDiscount.body.balance).toBe(0);
-      expect(overDiscount.body.status).toBe("paid");
+      expect(overDiscount.status).toBe(400);
+
+      // Valid discount bringing netTotal down to amountPaid (10,000 - 6,500 = 3,500) marks invoice paid with 0 balance everywhere
+      const validDiscount = await authMutate("put", `/api/payments/${pid}`, ids.accountantToken).send({
+        discount: 6500,
+      });
+      expect(validDiscount.status).toBe(200);
+      expect(validDiscount.body.netTotal).toBe(3500);
+      expect(validDiscount.body.balance).toBe(0);
+      expect(validDiscount.body.status).toBe("paid");
 
       const receipt = await authGet(`/api/payments/${pid}/receipt`, ids.accountantToken);
       expect(receipt.status).toBe(200);
-      expect(receipt.body.netTotal).toBe(0);
+      expect(receipt.body.netTotal).toBe(3500);
       expect(receipt.body.balance).toBe(0);
 
       // Verify audit trail recorded updates & transactions

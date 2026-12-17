@@ -19,6 +19,8 @@ router.get("/branches", requireAuth, async (req: Request, res: Response): Promis
       branches = user.branchId ? branches.filter((b) => b.id === user.branchId) : [];
     } else if (user.branchId != null) {
       branches = branches.filter((b) => b.id === user.branchId);
+    } else {
+      branches = branches.filter((b) => b.isActive);
     }
   }
 
@@ -49,8 +51,8 @@ router.get("/branches", requireAuth, async (req: Request, res: Response): Promis
     const mgr = mid ? managers[mid] : null;
     return {
       ...b,
-      managerId: mid,
-      managerName: mgr ? mgr.name : b.managerName,
+      managerId: isAdminOrMgr ? mid : null,
+      managerName: isAdminOrMgr ? (mgr ? mgr.name : b.managerName) : null,
       managerEmail: isAdminOrMgr ? (mgr?.email ?? null) : null,
       pupilCount: isAdminOrMgr ? (countMap[b.id] ?? 0) : undefined,
     };
@@ -128,9 +130,20 @@ router.put("/branches/:id", requireAuth, requireBranchManage, async (req: Reques
   if (body.isActive !== undefined) updateData.isActive = body.isActive as boolean;
 
   // Handle manager assignment/change
+  const [existingBranch] = await db.select().from(branchesTable).where(eq(branchesTable.id, id));
+  if (!existingBranch) { res.status(404).json({ error: "Branch not found" }); return; }
+
   if (body.managerId !== undefined) {
     const newManagerId = body.managerId ? parseInt(body.managerId as string) : null;
+    const oldManagerId = (existingBranch as any).managerId as number | null;
     (updateData as any).managerId = newManagerId;
+
+    if (oldManagerId && oldManagerId !== newManagerId) {
+      await db
+        .update(usersTable)
+        .set({ branchId: null })
+        .where(eq(usersTable.id, oldManagerId));
+    }
 
     if (newManagerId) {
       const [mgr] = await db.select({ name: usersTable.name }).from(usersTable).where(eq(usersTable.id, newManagerId));

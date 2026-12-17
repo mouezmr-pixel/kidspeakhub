@@ -135,6 +135,13 @@ router.put("/expenses/:id", requireAuth, requireExpenseAccess, async (req: Reque
     }
   }
 
+  if (existing.salaryId !== null || existing.staffPaymentRequestId !== null) {
+    res.status(409).json({
+      error: "لا يمكن تعديل أو حذف مصروف مرتبط براتب أو طلب دفع نظامي يدوياً / System-linked salary or payment request expenses cannot be modified manually",
+    });
+    return;
+  }
+
   const [expense] = await db.update(expensesTable).set({
     category: parsed.data.category,
     description: parsed.data.description.trim(),
@@ -170,6 +177,13 @@ router.delete("/expenses/:id", requireAuth, requireExpenseAccess, async (req: Re
       res.status(404).json({ error: "Expense not found" });
       return;
     }
+  }
+
+  if (existing.salaryId !== null || existing.staffPaymentRequestId !== null) {
+    res.status(409).json({
+      error: "لا يمكن تعديل أو حذف مصروف مرتبط براتب أو طلب دفع نظامي يدوياً / System-linked salary or payment request expenses cannot be modified manually",
+    });
+    return;
   }
 
   await db.delete(expensesTable).where(eq(expensesTable.id, params.data.id));

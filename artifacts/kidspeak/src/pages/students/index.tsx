@@ -95,7 +95,12 @@ export default function StudentsList() {
   const { mutate: approveEnrollment, isPending: isApproving } = useApproveEnrollmentRequest();
   const { mutate: rejectEnrollment, isPending: isRejecting } = useRejectEnrollmentRequest();
 
-  const { data: marketingRequests = [] } = useListMarketingEnrollmentRequests();
+  const canViewMarketingRequests =
+    Boolean(me) &&
+    ((me as any)?.role === "admin" || ((me as any)?.permissions ?? []).includes("marketing_hub"));
+  const { data: marketingRequests = [] } = useListMarketingEnrollmentRequests({
+    enabled: canViewMarketingRequests,
+  });
   const approveMarketing = useApproveMarketingEnrollment();
   const rejectMarketing = useRejectMarketingEnrollment();
   const pendingMarketingCount = marketingRequests.filter((r: MarketingEnrollmentRequest) => r.status === "pending").length;

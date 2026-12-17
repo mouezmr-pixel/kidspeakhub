@@ -1,7 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { eq, inArray, and, ne, isNull, sql } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import { db, usersTable, studentsTable, customRolesTable, sessionsTable } from "@workspace/db";
+import { db, roundMoney, usersTable, studentsTable, customRolesTable, sessionsTable } from "@workspace/db";
 import { CreateUserBody, UpdateUserBody, GetUserParams, ListUsersQueryParams } from "@workspace/api-zod";
 import { requireAuth, requireAccess } from "../middlewares/auth";
 import { resolveBranchIdForWrite } from "../lib/ownership";
@@ -118,7 +118,7 @@ router.post("/users", requireAuth, requireUsersAccess, async (req: Request, res:
   const passwordHash = await bcrypt.hash(password, 10);
 
   const body = req.body as any;
-  const customRoleId = body.customRoleId ? parseInt(body.customRoleId) : null;
+  const customRoleId = rest.customRoleId ?? (body.customRoleId ? parseInt(body.customRoleId) : null);
 
   // If customRoleId is provided, resolve baseTemplate as the role
   let effectiveRole = rest.role;
@@ -149,12 +149,38 @@ router.post("/users", requireAuth, requireUsersAccess, async (req: Request, res:
 
   const branchId = !isRealAdmin
     ? actingUser.branchId!
-    : (body.branchId !== undefined
-      ? (body.branchId ? parseInt(body.branchId) : null)
-      : await resolveBranchIdForWrite(actingUser, null));
+    : (rest.branchId !== undefined
+      ? rest.branchId
+      : (body.branchId !== undefined
+        ? (body.branchId ? parseInt(body.branchId) : null)
+        : await resolveBranchIdForWrite(actingUser, null)));
+
+  const payPerSessionVal = rest.payPerSession ?? (body.payPerSession != null && body.payPerSession !== "" ? Number(body.payPerSession) : null);
+  const monthlySalaryVal = rest.monthlySalary ?? (body.monthlySalary != null && body.monthlySalary !== "" ? Number(body.monthlySalary) : null);
+  if (payPerSessionVal != null && (!Number.isFinite(payPerSessionVal) || payPerSessionVal < 0)) {
+    res.status(400).json({ error: "payPerSession cannot be negative" });
+    return;
+  }
+  if (monthlySalaryVal != null && (!Number.isFinite(monthlySalaryVal) || monthlySalaryVal < 0)) {
+    res.status(400).json({ error: "monthlySalary cannot be negative" });
+    return;
+  }
 
   const [user] = await db.insert(usersTable).values({
-    ...rest,
+    name: rest.name,
+    email: rest.email,
+    phone: rest.phone ?? null,
+    phone2: rest.phone2 ?? null,
+    profilePicture: rest.profilePicture ?? null,
+    bio: rest.bio ?? null,
+    specialization: rest.specialization ?? null,
+    paymentType: rest.paymentType ?? null,
+    payPerSession: payPerSessionVal != null ? roundMoney(payPerSessionVal) : null,
+    monthlySalary: monthlySalaryVal != null ? roundMoney(monthlySalaryVal) : null,
+    ccpNumber: rest.ccpNumber ?? null,
+    ccpKey: rest.ccpKey ?? null,
+    rip: rest.rip ?? null,
+    status: rest.status ?? "active",
     role: effectiveRole,
     passwordHash,
     customRoleId: customRoleId ?? undefined,
@@ -286,8 +312,22 @@ router.put("/users/:id", requireAuth, requireUsersAccess, async (req: Request, r
   if (body.bio !== undefined) updateData.bio = body.bio || null;
   if (body.specialization !== undefined) updateData.specialization = body.specialization || null;
   if (body.paymentType !== undefined) updateData.paymentType = body.paymentType || null;
-  if (body.payPerSession !== undefined) updateData.payPerSession = body.payPerSession != null ? String(body.payPerSession) : null;
-  if (body.monthlySalary !== undefined) updateData.monthlySalary = body.monthlySalary != null ? String(body.monthlySalary) : null;
+  if (body.payPerSession !== undefined) {
+    const val = body.payPerSession != null && body.payPerSession !== "" ? Number(body.payPerSession) : null;
+    if (val !== null && (!Number.isFinite(val) || val < 0)) {
+      res.status(400).json({ error: "payPerSession cannot be negative" });
+      return;
+    }
+    updateData.payPerSession = val !== null ? roundMoney(val) : null;
+  }
+  if (body.monthlySalary !== undefined) {
+    const val = body.monthlySalary != null && body.monthlySalary !== "" ? Number(body.monthlySalary) : null;
+    if (val !== null && (!Number.isFinite(val) || val < 0)) {
+      res.status(400).json({ error: "monthlySalary cannot be negative" });
+      return;
+    }
+    updateData.monthlySalary = val !== null ? roundMoney(val) : null;
+  }
   if (body.ccpNumber !== undefined) updateData.ccpNumber = body.ccpNumber || null;
   if (body.ccpKey !== undefined) updateData.ccpKey = body.ccpKey || null;
   if (body.rip !== undefined) updateData.rip = body.rip || null;

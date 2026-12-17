@@ -546,7 +546,15 @@ router.post(
     ]);
     if (!group || !student) { res.status(404).json({ error: "Group or student not found" }); return; }
 
-    await db.delete(groupStudentsTable).where(eq(groupStudentsTable.studentId, sid));
+    const existingMembership = await db
+      .select({ groupId: groupStudentsTable.groupId })
+      .from(groupStudentsTable)
+      .where(and(eq(groupStudentsTable.groupId, groupId), eq(groupStudentsTable.studentId, sid)));
+    if (existingMembership.length > 0) {
+      res.status(409).json({ error: "الطالب مسجل بالفعل في هذا الفوج / Student is already enrolled in this group" });
+      return;
+    }
+
     await db.insert(groupStudentsTable).values({ groupId, studentId: sid }).onConflictDoNothing();
     res.status(201).json({ message: "Student added to group" });
   },
@@ -678,9 +686,28 @@ router.post(
   const isIntervention = user.role === "psychologist" || sessionKind === "intervention";
   const kind = isIntervention ? "intervention" : (sessionKind ?? "regular");
 
+  let assignedTeacherId: number | null = isIntervention ? null : (group.teacherId ?? user.id);
+  const rawOverrideTeacherId = (req.body as any)?.teacherId;
+  if (!isIntervention && rawOverrideTeacherId && (user.role === "admin" || user.role === "branch_manager")) {
+    const parsedTid = parseInt(String(rawOverrideTeacherId), 10);
+    if (!Number.isInteger(parsedTid) || parsedTid <= 0) {
+      res.status(400).json({ error: "Invalid substitute teacherId" });
+      return;
+    }
+    const [subTeacher] = await db
+      .select({ id: usersTable.id, branchId: usersTable.branchId })
+      .from(usersTable)
+      .where(eq(usersTable.id, parsedTid));
+    if (!subTeacher || (!isPrimaryAdmin(user) && subTeacher.branchId !== user.branchId)) {
+      res.status(404).json({ error: "Substitute teacher not found" });
+      return;
+    }
+    assignedTeacherId = subTeacher.id;
+  }
+
   const [session] = await db.insert(classSessionsTable).values({
     groupId,
-    teacherId: isIntervention ? null : user.id,
+    teacherId: assignedTeacherId,
     psychologistId: isIntervention ? user.id : null,
     sessionKind: kind,
     sessionMode: sessionMode ?? null,

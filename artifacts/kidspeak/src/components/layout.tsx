@@ -89,18 +89,24 @@ type NavGroup = {
   items: NavItem[];
 };
 
-const ROLE_LABELS: Record<string, string> = {
-  admin:          "مدير",
-  teacher:        "أستاذ",
-  psychologist:   "أخصائي نفسي",
-  parent:         "ولي أمر",
-  accountant:     "محاسب",
-  branch_manager: "مدير فرع",
-  photographer:   "مصور",
-  designer:       "مصمم",
-  marketer:       "مسوّق",
-  receptionist:   "مساعدة إدارية",
+const ROLE_LABELS: Record<string, { ar: string; en: string }> = {
+  admin:          { ar: "مدير", en: "Admin" },
+  teacher:        { ar: "أستاذ", en: "Teacher" },
+  psychologist:   { ar: "أخصائي نفسي", en: "Psychologist" },
+  parent:         { ar: "ولي أمر", en: "Parent" },
+  accountant:     { ar: "محاسب", en: "Accountant" },
+  branch_manager: { ar: "مدير فرع", en: "Branch Manager" },
+  photographer:   { ar: "مصور", en: "Photographer" },
+  designer:       { ar: "مصمم", en: "Designer" },
+  marketer:       { ar: "مسوّق", en: "Marketer" },
+  receptionist:   { ar: "مساعدة إدارية", en: "Receptionist" },
 };
+
+function getRoleLabel(role: string, isRTL: boolean): string {
+  const entry = ROLE_LABELS[role];
+  if (!entry) return role;
+  return isRTL ? entry.ar : entry.en;
+}
 
 function SidebarLogo({ isRTL }: { isRTL: boolean }) {
   return (
@@ -658,7 +664,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto" style={{ padding: "8px 4px 6px" }}>
+      <div className="flex-1 overflow-y-auto scrollbar-sidebar" style={{ padding: "8px 4px 6px" }}>
         {activeGroups.map((group, groupIdx) => {
           const visibleItems = group.items.filter(item => canSee(item.permission ?? ""));
           if (visibleItems.length === 0) return null;
@@ -733,7 +739,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="min-w-0 flex-1">
             <div className="truncate" style={{ color: SB_TEXT, fontSize: 13, fontWeight: 500 }}>{user.name}</div>
             <div style={{ color: SB_TEXT_DIM, fontSize: 10, marginTop: 1 }}>
-              {ROLE_LABELS[role] ?? role}
+              {getRoleLabel(role, isRTL)}
             </div>
           </div>
         </div>
@@ -767,7 +773,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
       style={{ background: `linear-gradient(180deg, ${SB_BG_START} 0%, ${SB_BG_END} 100%)` }}
     >
       <SidebarLogo isRTL={isRTL} />
-      <div className="flex-1 overflow-y-auto" style={{ padding: "8px 4px" }}>
+      <div className="flex-1 overflow-y-auto scrollbar-sidebar" style={{ padding: "8px 4px" }}>
         {activeGroups.map((group, groupIdx) => {
           const visibleItems = group.items.filter(item => canSee(item.permission ?? ""));
           if (visibleItems.length === 0) return null;
@@ -825,7 +831,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
           <div className="min-w-0 flex-1">
             <div className="truncate" style={{ color: SB_TEXT, fontSize: 13, fontWeight: 500 }}>{user.name}</div>
-            <div style={{ color: SB_TEXT_DIM, fontSize: 10 }}>{ROLE_LABELS[role] ?? role}</div>
+            <div style={{ color: SB_TEXT_DIM, fontSize: 10 }}>{getRoleLabel(role, isRTL)}</div>
           </div>
         </div>
         <div style={{ borderTop: `0.5px solid ${SB_DIVIDER}`, paddingTop: 9 }}>
@@ -853,7 +859,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             <button
               onClick={toggleLanguage}
-              className="text-xs font-semibold px-2 py-1 rounded border text-primary border-primary/30 hover:bg-primary/5 transition-colors"
+              className="min-h-[40px] text-xs font-semibold px-3 py-1.5 rounded border text-primary border-primary/30 hover:bg-primary/5 transition-colors"
             >
               {t.language.toggle}
             </button>
@@ -874,7 +880,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-6 md:p-8 max-w-6xl mx-auto w-full">
+        <main className={`flex-1 p-4 sm:p-6 md:p-8 ${canUseAiAssistant ? "pb-24 md:pb-8" : "pb-8"} max-w-6xl mx-auto w-full`}>
           {children}
         </main>
       </div>

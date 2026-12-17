@@ -12,7 +12,7 @@ export const paymentsTable = table("payments", {
   amountDue: real("amount_due").notNull(),
   discount: real("discount").notNull().default(0),
   amountPaid: real("amount_paid").notNull().default(0),
-  status: text("status", { enum: ["paid", "partially_paid", "overdue", "pending"] }).notNull().default("pending"),
+  status: text("status", { enum: ["paid", "partially_paid", "overdue", "pending", "cancelled", "refunded"] }).notNull().default("pending"),
   dueDate: text("due_date").notNull(),
   paidAt: timestamp("paid_at"),
   notes: text("notes"),

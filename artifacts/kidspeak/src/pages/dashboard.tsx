@@ -199,7 +199,7 @@ export default function Dashboard() {
                 </Link>
               )}
               {dashboard.pendingRegistrations > 0 && (
-                <Link href="/registration-requests">
+                <Link href="/admin/registration-requests">
                   <div className="flex items-center gap-3 p-2 rounded-lg bg-amber-50 border border-amber-100 hover:bg-amber-100 transition-colors cursor-pointer">
                     <UserPlus className="w-4 h-4 text-amber-700 shrink-0" />
                     <div className="flex-1 text-sm text-amber-800">

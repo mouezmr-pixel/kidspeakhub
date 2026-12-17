@@ -1,3 +1,5 @@
+import { formatDZD } from "./format-currency";
+
 export const en = {
   nav: {
     dashboard: "Dashboard",
@@ -1569,6 +1571,8 @@ export const en = {
     partially_paid: "Partially Paid",
     pending: "Pending",
     overdue: "Overdue",
+    cancelled: "Cancelled",
+    refunded: "Refunded",
     unknown: "Unknown",
     active: "Active",
     inactive: "Inactive",
@@ -1678,9 +1682,9 @@ export const en = {
   },
   currency: {
     symbol: "DZD",
-    format: (amount: number) => `DZD ${amount.toLocaleString()}`,
-    formatFixed: (amount: number) => `DZD ${amount.toFixed(2)}`,
-    tickFormat: (v: number) => `${v} DZD`,
+    format: (amount: number) => formatDZD(amount, "en"),
+    formatFixed: (amount: number) => formatDZD(amount, "en"),
+    tickFormat: (v: number) => formatDZD(v, "en"),
   },
 } as const;
 

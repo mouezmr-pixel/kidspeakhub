@@ -97,7 +97,7 @@ router.post("/levels", requireAuth, requireLevelsManage, async (req: Request, re
     descriptionAr: descriptionAr?.trim() || null,
     durationWeeks: parseInt(durationWeeks),
     sessionsPerWeek: parseInt(sessionsPerWeek),
-    price: price.toString(),
+    price: Number(price),
     programId: programId ? parseInt(programId) : null,
     sessionType: sessionType?.trim() ?? null,
   }).returning();
@@ -132,13 +132,36 @@ router.put("/levels/:id", requireAuth, requireLevelsManage, async (req: Request,
 
   const { name, nameAr, description, descriptionAr, durationWeeks, sessionsPerWeek, price, teacherIds, defaultMaxStudents, programId, sessionType } = req.body as any;
   const updateData: Record<string, unknown> = {};
-  if (name !== undefined) updateData.name = name.trim();
+  if (name !== undefined) {
+    if (typeof name !== "string" || !name.trim()) {
+      res.status(400).json({ error: "Name cannot be blank" }); return;
+    }
+    updateData.name = name.trim();
+  }
   if (nameAr !== undefined) updateData.nameAr = nameAr?.trim() || null;
   if (description !== undefined) updateData.description = description?.trim() ?? null;
   if (descriptionAr !== undefined) updateData.descriptionAr = descriptionAr?.trim() || null;
-  if (durationWeeks !== undefined) updateData.durationWeeks = parseInt(durationWeeks);
-  if (sessionsPerWeek !== undefined) updateData.sessionsPerWeek = parseInt(sessionsPerWeek);
-  if (price !== undefined) updateData.price = price.toString();
+  if (durationWeeks !== undefined) {
+    const dw = parseInt(durationWeeks, 10);
+    if (!Number.isInteger(dw) || dw < 1) {
+      res.status(400).json({ error: "Duration must be ≥ 1 week" }); return;
+    }
+    updateData.durationWeeks = dw;
+  }
+  if (sessionsPerWeek !== undefined) {
+    const spw = parseInt(sessionsPerWeek, 10);
+    if (!Number.isInteger(spw) || spw < 1) {
+      res.status(400).json({ error: "Sessions/week must be ≥ 1" }); return;
+    }
+    updateData.sessionsPerWeek = spw;
+  }
+  if (price !== undefined) {
+    const p = Number(price);
+    if (!Number.isFinite(p) || p < 0) {
+      res.status(400).json({ error: "Price must be ≥ 0" }); return;
+    }
+    updateData.price = p;
+  }
   if (programId !== undefined) updateData.programId = programId ? parseInt(programId) : null;
   if (sessionType !== undefined) updateData.sessionType = sessionType?.trim() ?? null;
 

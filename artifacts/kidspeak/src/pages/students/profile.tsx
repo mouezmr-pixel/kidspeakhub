@@ -42,6 +42,7 @@ import {
   AlertTriangle,
   UserMinus,
   ArrowLeft,
+  ArrowRight,
   Brain,
   Plus,
   Trash2,
@@ -88,6 +89,7 @@ import {
   DialogClose,
 } from "@/components/ui/dialog";
 import { useLanguage } from "@/contexts/language-context";
+import { formatDZD, formatLocalizedDate, formatPaymentNote } from "@/lib/format-currency";
 import { useBranch } from "@/contexts/branch-context";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -569,8 +571,8 @@ export default function StudentProfile() {
       <div className="flex items-start gap-4">
         <div className="flex items-center gap-2 shrink-0 mt-1">
           <Link href="/students">
-            <Button variant="ghost" size="icon">
-              <ArrowLeft className="w-5 h-5" />
+            <Button variant="ghost" size="icon" className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0">
+              {isRTL ? <ArrowRight className="w-5 h-5" /> : <ArrowLeft className="w-5 h-5" />}
             </Button>
           </Link>
           {currentUser?.role === "admin" && (
@@ -735,61 +737,61 @@ export default function StudentProfile() {
 
       {/* Tabs */}
       <Tabs defaultValue={currentUser?.role === "parent" ? "character" : "overview"} className="space-y-4">
-        <TabsList className="flex flex-wrap gap-1 h-auto bg-muted/50 p-1 rounded-xl">
-          <TabsTrigger value="journey" className="flex items-center gap-1.5">
-            <Map className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.journey.tabLabel}</span>
+        <TabsList className="flex flex-wrap gap-1.5 h-auto bg-muted/50 p-1.5 rounded-xl">
+          <TabsTrigger value="journey" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+            <Map className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.journey.tabLabel}</span>
           </TabsTrigger>
-          <TabsTrigger value="attendance" className="flex items-center gap-1.5">
-            <CalendarCheck className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.attendance.tabLabel}</span>
+          <TabsTrigger value="attendance" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+            <CalendarCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.attendance.tabLabel}</span>
           </TabsTrigger>
-          <TabsTrigger value="overview" className="flex items-center gap-1.5">
-            <BookOpen className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.studentProfile.tabOverview}</span>
+          <TabsTrigger value="overview" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.studentProfile.tabOverview}</span>
           </TabsTrigger>
-          <TabsTrigger value="health" className="flex items-center gap-1.5">
-            <Heart className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.studentProfile.tabHealth}</span>
+          <TabsTrigger value="health" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+            <Heart className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.studentProfile.tabHealth}</span>
           </TabsTrigger>
           {(canViewObservations || canViewPrivateTip) && (
-            <TabsTrigger value="observations" className="flex items-center gap-1.5">
-              <Brain className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t.studentProfile.tabObservations}</span>
+            <TabsTrigger value="observations" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+              <Brain className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.studentProfile.tabObservations}</span>
             </TabsTrigger>
           )}
-          <TabsTrigger value="report" className="flex items-center gap-1.5">
-            <BarChart3 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{t.report?.tabLabel ?? "Report"}</span>
+          <TabsTrigger value="report" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+            <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+            <span>{t.report?.tabLabel ?? "Report"}</span>
           </TabsTrigger>
           {canShowGrowthProgress && (
-            <TabsTrigger value="growth" className="flex items-center gap-1.5">
-              <Sprout className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t.growthProgress.tabLabel}</span>
+            <TabsTrigger value="growth" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+              <Sprout className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.growthProgress.tabLabel}</span>
             </TabsTrigger>
           )}
           {canManagePayments && (
-            <TabsTrigger value="payments" className="flex items-center gap-1.5">
-              <CreditCard className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t.studentProfile.tabPayments}</span>
+            <TabsTrigger value="payments" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+              <CreditCard className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.studentProfile.tabPayments}</span>
             </TabsTrigger>
           )}
           {isParentUser && (
-            <TabsTrigger value="parent-payments" className="flex items-center gap-1.5">
-              <CreditCard className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{isRTL ? "المدفوعات" : "Payments"}</span>
+            <TabsTrigger value="parent-payments" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+              <CreditCard className="w-3.5 h-3.5 shrink-0" />
+              <span>{isRTL ? "المدفوعات" : "Payments"}</span>
             </TabsTrigger>
           )}
           {currentUser?.role === "parent" && (
-            <TabsTrigger value="method" className="flex items-center gap-1.5">
-              <Lightbulb className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t.method?.tabLabel ?? "Our Method"}</span>
+            <TabsTrigger value="method" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+              <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.method?.tabLabel ?? "Our Method"}</span>
             </TabsTrigger>
           )}
           {currentUser?.role === "parent" && (
-            <TabsTrigger value="character" className="flex items-center gap-1.5">
-              <Star className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{t.character.tabTitle}</span>
+            <TabsTrigger value="character" className="flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-2.5 text-xs sm:text-sm">
+              <Star className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.character.tabTitle}</span>
             </TabsTrigger>
           )}
         </TabsList>
@@ -1112,6 +1114,59 @@ export default function StudentProfile() {
               </Card>
             </div>
           </div>
+
+          {/* Weekly / Periodic Evaluations History (visible to staff & parents) */}
+          {Array.isArray(studentExtra.evaluations) && studentExtra.evaluations.length > 0 && (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Award className="w-4 h-4" style={{ color: "#1B2E8F" }} />
+                  {isRTL ? "سجل التقييمات الأسبوعية" : "Weekly Evaluations History"}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                {studentExtra.evaluations
+                  .slice()
+                  .sort((a: any, b: any) => (b.weekNumber ?? 0) - (a.weekNumber ?? 0))
+                  .map((ev: any) => (
+                    <div key={ev.id} className="rounded-xl border p-3.5 space-y-2 bg-muted/20">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20 font-semibold">
+                            {isRTL ? `الأسبوع ${ev.weekNumber}` : `Week ${ev.weekNumber}`}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {formatLocalizedDate(ev.createdAt, isRTL, "medium")}
+                          </span>
+                        </div>
+                        <Badge variant="secondary" className="font-bold tabular-nums">
+                          {t.studentProfile.overall}: {Math.round(Number(ev.progressScore ?? 0))}%
+                        </Badge>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-center pt-1">
+                        <div className="rounded-lg bg-background border px-2 py-1.5">
+                          <div className="text-[11px] text-muted-foreground">{t.studentProfile.speaking}</div>
+                          <div className="font-bold text-sm tabular-nums" style={{ color: "#1B2E8F" }}>{ev.speakingScore}/10</div>
+                        </div>
+                        <div className="rounded-lg bg-background border px-2 py-1.5">
+                          <div className="text-[11px] text-muted-foreground">{t.studentProfile.confidence}</div>
+                          <div className="font-bold text-sm tabular-nums" style={{ color: "#b37a00" }}>{ev.confidenceScore}/10</div>
+                        </div>
+                        <div className="rounded-lg bg-background border px-2 py-1.5">
+                          <div className="text-[11px] text-muted-foreground">{t.studentProfile.participation}</div>
+                          <div className="font-bold text-sm tabular-nums" style={{ color: "#059669" }}>{ev.participationScore}/10</div>
+                        </div>
+                      </div>
+                      {ev.teacherNotes && (
+                        <p className="text-xs text-muted-foreground leading-relaxed pt-1 border-t">
+                          {ev.teacherNotes}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+              </CardContent>
+            </Card>
+          )}
 
           {/* Communication Metrics Radar — visible to staff */}
           {currentUser?.role !== "parent" && (
@@ -1543,66 +1598,81 @@ export default function StudentProfile() {
             <CardContent>
               {studentExtra.payments && studentExtra.payments.length > 0 ? (
                 <div className="space-y-3">
-                  {studentExtra.payments.map((p: any) => (
-                    <div key={p.id} className="flex items-center justify-between p-3 rounded-lg border gap-3">
-                      <div className="flex-1 min-w-0">
-                        <div className="font-medium text-sm">
-                          {safeFmt(p.dueDate, "MMMM yyyy")}
-                        </div>
-                        {p.notes && <div className="text-xs text-muted-foreground truncate">{p.notes}</div>}
-                        <div className="text-xs text-muted-foreground mt-0.5">
-                          {Number(p.amountPaid).toLocaleString()} / {Number(p.amountDue).toLocaleString()} د.ج
-                        </div>
-                        {(p.status === "partially_paid" || p.status === "overdue") && (
-                          <div className="text-xs font-medium mt-0.5" style={{ color: "#059669" }}>
-                            {isRTL ? "متبقٍّ" : "Remaining"}: {(Number(p.amountDue) - Number(p.amountPaid) - Number(p.discount ?? 0)).toLocaleString()} {isRTL ? "دج" : "DZD"}
+                  {studentExtra.payments.map((p: any) => {
+                    const remaining = Math.max(0, Number(p.amountDue) - Number(p.discount ?? 0) - Number(p.amountPaid));
+                    const isCancelledOrRefunded = p.status === "cancelled" || p.status === "refunded";
+                    return (
+                      <div key={p.id} className="flex flex-col sm:flex-row sm:items-center justify-between p-3 rounded-lg border gap-3">
+                        <div className="flex-1 min-w-0">
+                          <div className="font-medium text-sm">
+                            {formatLocalizedDate(p.dueDate, isRTL, "medium")}
                           </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <Badge
-                          variant="outline"
-                          className={`text-xs ${
-                            p.status === "paid"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : p.status === "overdue"
-                              ? "bg-red-50 text-red-700 border-red-200"
-                              : "bg-amber-50 text-amber-700 border-amber-200"
-                          }`}
-                        >
-                          {t.status[p.status as keyof typeof t.status] ?? p.status}
-                        </Badge>
-                        {(p.status === "partially_paid" || p.status === "overdue") &&
-                          (Number(p.amountDue) - Number(p.amountPaid) - Number(p.discount ?? 0)) > 0 && (
+                          {p.notes && (
+                            <div className="text-xs text-muted-foreground truncate">
+                              {formatPaymentNote(p.notes, isRTL)}
+                            </div>
+                          )}
+                          <div className="text-xs text-muted-foreground mt-0.5 tabular-nums">
+                            {formatDZD(p.amountPaid, language)} / {formatDZD(p.amountDue, language)}
+                            {Number(p.discount ?? 0) > 0 && (
+                              <span className="ms-1.5 text-emerald-700">
+                                ({isRTL ? "خصم" : "Discount"}: {formatDZD(p.discount, language)})
+                              </span>
+                            )}
+                          </div>
+                          {!isCancelledOrRefunded && remaining > 0 && (
+                            <div className="text-xs font-medium mt-0.5 tabular-nums" style={{ color: "#059669" }}>
+                              {isRTL ? "المتبقي" : "Remaining"}: {formatDZD(remaining, language)}
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex items-center flex-wrap gap-2 shrink-0">
+                          <Badge
+                            variant="outline"
+                            className={`text-xs ${
+                              p.status === "paid"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : p.status === "overdue"
+                                ? "bg-red-50 text-red-700 border-red-200"
+                                : isCancelledOrRefunded
+                                ? "bg-slate-100 text-slate-600 border-slate-200"
+                                : "bg-amber-50 text-amber-700 border-amber-200"
+                            }`}
+                          >
+                            {t.status[p.status as keyof typeof t.status] ?? p.status}
+                          </Badge>
+                          {!isCancelledOrRefunded &&
+                            (p.status === "partially_paid" || p.status === "overdue" || p.status === "pending") &&
+                            remaining > 0 && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="min-h-[40px] sm:min-h-0 sm:h-7 px-2.5 text-xs gap-1.5 font-semibold"
+                              style={{ color: "#059669", borderColor: "#05966950" }}
+                              onClick={() => {
+                                setSettlePaymentId(p.id);
+                                setSettleAmount(String(remaining));
+                                setSettleMethod("cash");
+                              }}
+                            >
+                              {isRTL ? "تسديد المتبقي" : "Settle Balance"}
+                            </Button>
+                          )}
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-7 px-2.5 text-xs gap-1.5 font-semibold"
-                            style={{ color: "#059669", borderColor: "#05966950" }}
-                            onClick={() => {
-                              const remaining = Number(p.amountDue) - Number(p.amountPaid) - Number(p.discount ?? 0);
-                              setSettlePaymentId(p.id);
-                              setSettleAmount(String(Math.max(0, remaining)));
-                              setSettleMethod("cash");
-                            }}
+                            className="min-h-[40px] sm:min-h-0 sm:h-7 px-2.5 text-xs gap-1.5 font-semibold border-dashed"
+                            style={{ color: "#1B2E8F", borderColor: "#1B2E8F50" }}
+                            onClick={() => setEnrollmentReceiptPaymentId(p.id)}
+                            title={isRTL ? "طباعة إيصال التسجيل" : "Print Enrollment Receipt"}
                           >
-                            {isRTL ? "تسديد المتبقي" : "Settle Balance"}
+                            <Printer className="w-3 h-3" />
+                            <span>{isRTL ? "إيصال" : "Receipt"}</span>
                           </Button>
-                        )}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-7 px-2.5 text-xs gap-1.5 font-semibold border-dashed"
-                          style={{ color: "#1B2E8F", borderColor: "#1B2E8F50" }}
-                          onClick={() => setEnrollmentReceiptPaymentId(p.id)}
-                          title={isRTL ? "طباعة إيصال التسجيل" : "Print Enrollment Receipt"}
-                        >
-                          <Printer className="w-3 h-3" />
-                          <span className="hidden sm:inline">{isRTL ? "إيصال" : "Receipt"}</span>
-                        </Button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <p className="text-sm text-muted-foreground">{t.payments.noPaymentsFound}</p>
@@ -1625,32 +1695,62 @@ export default function StudentProfile() {
               <CardContent>
                 {studentExtra.payments && studentExtra.payments.length > 0 ? (
                   <div className="space-y-3">
-                    {studentExtra.payments.map((p: any) => (
-                      <div key={p.id} className="rounded-lg border p-3 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-medium text-sm">
-                            {p.dueDate ? safeFmt(p.dueDate, "MMMM yyyy") : "—"}
-                          </span>
-                          <Badge
-                            variant="outline"
-                            className={`text-xs ${
-                              p.status === "paid"
-                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                : p.status === "overdue"
-                                ? "bg-red-50 text-red-700 border-red-200"
-                                : "bg-amber-50 text-amber-700 border-amber-200"
-                            }`}
-                          >
-                            {t.status[p.status as keyof typeof t.status] ?? p.status}
-                          </Badge>
+                    {studentExtra.payments.map((p: any) => {
+                      const remaining = Math.max(0, Number(p.amountDue) - Number(p.discount ?? 0) - Number(p.amountPaid));
+                      const isCancelledOrRefunded = p.status === "cancelled" || p.status === "refunded";
+                      return (
+                        <div key={p.id} className="rounded-lg border p-3.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <span className="font-medium text-sm">
+                              {formatLocalizedDate(p.dueDate, isRTL, "medium")}
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={`text-xs ${
+                                p.status === "paid"
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : p.status === "overdue"
+                                  ? "bg-red-50 text-red-700 border-red-200"
+                                  : isCancelledOrRefunded
+                                  ? "bg-slate-100 text-slate-600 border-slate-200"
+                                  : "bg-amber-50 text-amber-700 border-amber-200"
+                              }`}
+                            >
+                              {t.status[p.status as keyof typeof t.status] ?? p.status}
+                            </Badge>
+                          </div>
+                          {p.notes && (
+                            <p className="text-xs text-muted-foreground">{formatPaymentNote(p.notes, isRTL)}</p>
+                          )}
+                          <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+                            <div className="text-xs text-muted-foreground tabular-nums space-y-0.5">
+                              <div>
+                                {isRTL ? "المدفوع" : "Paid"}:{" "}
+                                <span className="font-semibold text-foreground">{formatDZD(p.amountPaid, language)}</span>
+                                {" / "}
+                                {isRTL ? "المستحق" : "Due"}:{" "}
+                                <span className="font-semibold text-foreground">{formatDZD(p.amountDue, language)}</span>
+                              </div>
+                              {!isCancelledOrRefunded && remaining > 0 && (
+                                <div className="font-medium text-amber-700">
+                                  {isRTL ? "المتبقي" : "Remaining"}: {formatDZD(remaining, language)}
+                                </div>
+                              )}
+                            </div>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="min-h-[44px] sm:min-h-0 sm:h-8 px-3 text-xs gap-1.5 font-semibold"
+                              style={{ color: "#1B2E8F", borderColor: "#1B2E8F40" }}
+                              onClick={() => setEnrollmentReceiptPaymentId(p.id)}
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                              <span>{isRTL ? "عرض الإيصال" : "View Receipt"}</span>
+                            </Button>
+                          </div>
                         </div>
-                        <div className="text-xs text-muted-foreground">
-                          {isRTL ? "المدفوع" : "Paid"}: <span className="font-semibold text-foreground">{Number(p.amountPaid).toLocaleString()} د.ج</span>
-                          {" / "}
-                          {isRTL ? "المستحق" : "Due"}: <span className="font-semibold text-foreground">{Number(p.amountDue).toLocaleString()} د.ج</span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <p className="text-sm text-muted-foreground">{t.payments.noPaymentsFound}</p>

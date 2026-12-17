@@ -2,6 +2,7 @@ import { Router, type IRouter, type Request, type Response } from "express";
 import { eq, and, desc, ne } from "drizzle-orm";
 import {
   db,
+  roundMoney,
   usersTable,
   classSessionsTable,
   adhocSessionsTable,
@@ -153,7 +154,12 @@ async function sendStaffEarnings(_req: Request, res: Response, staffId: number):
             topic: supportSessionsTable.topic,
           })
           .from(supportSessionsTable)
-          .where(eq(supportSessionsTable.psychologistId, staffId))
+          .where(
+            and(
+              eq(supportSessionsTable.psychologistId, staffId),
+              eq(supportSessionsTable.status, "completed"),
+            ),
+          )
           .orderBy(desc(supportSessionsTable.sessionDate))
       : [];
 
@@ -176,17 +182,17 @@ async function sendStaffEarnings(_req: Request, res: Response, staffId: number):
 
   const sessionCount = allSessions.length;
 
-  const payPerSession = staff.payPerSession ?? 0;
-  const monthlySalary = staff.monthlySalary ?? 0;
+  const payPerSession = roundMoney(staff.payPerSession ?? 0);
+  const monthlySalary = roundMoney(staff.monthlySalary ?? 0);
 
   let totalEarned = 0;
   let earnedMode: "per_session" | "monthly" | "unset" = "unset";
 
   if (staff.paymentType === "per_session") {
-    totalEarned = sessionCount * payPerSession;
+    totalEarned = roundMoney(sessionCount * payPerSession);
     earnedMode = "per_session";
   } else if (staff.paymentType === "monthly") {
-    totalEarned = monthlySalary;
+    totalEarned = roundMoney(monthlySalary);
     earnedMode = "monthly";
   }
 
@@ -203,10 +209,13 @@ async function sendStaffEarnings(_req: Request, res: Response, staffId: number):
     .where(eq(salariesTable.employeeId, staffId))
     .orderBy(desc(salariesTable.paidAt));
 
-  const totalPaid = salaryRows.reduce((sum, s) => sum + Number(s.amount), 0);
+  const totalPaid = roundMoney(salaryRows.reduce((sum, s) => sum + roundMoney(s.amount), 0));
 
   const pendingRequests = await db
-    .select({ amount: staffPaymentRequestsTable.amount })
+    .select({
+      type: staffPaymentRequestsTable.type,
+      amount: staffPaymentRequestsTable.amount,
+    })
     .from(staffPaymentRequestsTable)
     .where(
       and(
@@ -215,7 +224,16 @@ async function sendStaffEarnings(_req: Request, res: Response, staffId: number):
       ),
     );
 
-  const totalPending = pendingRequests.reduce((sum, r) => sum + Number(r.amount), 0);
+  const totalPending = roundMoney(
+    pendingRequests
+      .filter((r) => r.type === "payment_request")
+      .reduce((sum, r) => sum + roundMoney(r.amount), 0),
+  );
+  const totalPendingExpenses = roundMoney(
+    pendingRequests
+      .filter((r) => r.type === "bonus_expense")
+      .reduce((sum, r) => sum + roundMoney(r.amount), 0),
+  );
 
   const linkedSalaryIds = new Set(
     (
@@ -258,7 +276,8 @@ async function sendStaffEarnings(_req: Request, res: Response, staffId: number):
     totalEarned,
     totalPaid,
     totalPending,
-    balance: totalEarned - totalPaid,
+    totalPendingExpenses,
+    balance: roundMoney(totalEarned - totalPaid),
     payments,
     sessions: allSessions.slice(0, 30),
   });

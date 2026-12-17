@@ -38,7 +38,7 @@ export function AiAssistant({ role }: { role?: string }) {
   const { isRTL } = useLanguage();
   // In LTR the sidebar is on the left → float button on the right.
   // In RTL the sidebar is on the right → float button on the left.
-  const side = isRTL ? "left-6" : "right-6";
+  const side = isRTL ? "left-4 sm:left-6" : "right-4 sm:right-6";
 
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -94,7 +94,7 @@ export function AiAssistant({ role }: { role?: string }) {
       {/* Floating button */}
       <button
         onClick={() => setOpen(o => !o)}
-        className={`fixed bottom-6 ${side} z-40 w-14 h-14 rounded-2xl shadow-2xl flex items-center justify-center transition-all hover:scale-105 active:scale-95`}
+        className={`fixed bottom-4 sm:bottom-6 ${side} z-40 w-12 h-12 sm:w-14 sm:h-14 rounded-2xl shadow-2xl flex items-center justify-center transition-all hover:scale-105 active:scale-95`}
         style={{ background: `linear-gradient(135deg, ${NAVY}, #2d4db5)` }}
         title="المساعد الذكي"
       >

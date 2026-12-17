@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import { eq, and, inArray, sql, desc, gte } from "drizzle-orm";
-import { db, paymentsTable, paymentTransactionsTable, paymentEditsTable, studentsTable, levelsTable, usersTable, groupsTable, groupStudentsTable } from "@workspace/db";
+import { eq, and, inArray, sql, desc } from "drizzle-orm";
+import { db, roundMoney, paymentsTable, paymentTransactionsTable, paymentEditsTable, studentsTable, levelsTable, usersTable, groupsTable, groupStudentsTable } from "@workspace/db";
 import { CreatePaymentBody, UpdatePaymentBody, GetPaymentParams, ListPaymentsQueryParams } from "@workspace/api-zod";
 import { requireAuth, requireAccess, type AuthUser } from "../middlewares/auth";
 import { getAccessibleStudentIds, getAccessibleStudent, getAccessiblePayment } from "../lib/ownership";
@@ -8,11 +8,55 @@ import { logger } from "../lib/logger";
 import { createNotification } from "./notifications";
 
 const router: IRouter = Router();
+const VALID_PAYMENT_METHODS = ["cash", "bank_transfer", "cheque", "online"] as const;
+
+class HttpValidationError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function resolveAutoPaymentStatus(
+  amountPaid: number,
+  netTotal: number,
+  requestedStatus?: string,
+): "paid" | "partially_paid" | "overdue" | "pending" {
+  if (amountPaid >= netTotal) return "paid";
+  if (amountPaid > 0) return "partially_paid";
+  if (requestedStatus === "overdue") return "overdue";
+  return "pending";
+}
+
+async function ensureLegacyInitialTransaction(
+  txDb: typeof db,
+  payment: typeof paymentsTable.$inferSelect,
+): Promise<number> {
+  const existing = await txDb
+    .select({ id: paymentTransactionsTable.id, amount: paymentTransactionsTable.amount })
+    .from(paymentTransactionsTable)
+    .where(eq(paymentTransactionsTable.paymentId, payment.id));
+
+  const legacyPaid = roundMoney(payment.amountPaid);
+  if (existing.length === 0 && legacyPaid > 0) {
+    const fallbackDate = payment.paidAt
+      ? payment.paidAt.toISOString().split("T")[0]
+      : (payment.dueDate || new Date().toISOString().split("T")[0]);
+    await txDb.insert(paymentTransactionsTable).values({
+      paymentId: payment.id,
+      amount: legacyPaid,
+      paymentMethod: "cash",
+      transactionDate: fallbackDate,
+      notes: "Legacy initial payment",
+    });
+    return legacyPaid;
+  }
+
+  return roundMoney(existing.reduce((sum, row) => sum + roundMoney(row.amount), 0));
+}
 
 async function enrichPayment(payment: typeof paymentsTable.$inferSelect) {
-  // One JOIN query replaces the previous 2–3 sequential queries.
-  // The levels LEFT JOIN uses a constant condition derived from payment.levelId
-  // so we avoid joining a table we don't need when levelId is null.
   const [row] = await db
     .select({
       studentName: studentsTable.name,
@@ -27,11 +71,14 @@ async function enrichPayment(payment: typeof paymentsTable.$inferSelect) {
     )
     .where(eq(studentsTable.id, payment.studentId));
 
-  const amountDue = payment.amountDue;
-  const discount = payment.discount ?? 0;
-  const amountPaid = payment.amountPaid;
-  const netTotal = Math.max(0, amountDue - discount);
-  const balance = Math.max(0, netTotal - amountPaid);
+  const amountDue = roundMoney(payment.amountDue);
+  const discount = roundMoney(payment.discount ?? 0);
+  const amountPaid = roundMoney(payment.amountPaid);
+  const netTotal = roundMoney(Math.max(0, amountDue - discount));
+  const balance =
+    payment.status === "cancelled" || payment.status === "refunded"
+      ? 0
+      : roundMoney(Math.max(0, netTotal - amountPaid));
 
   return {
     ...payment,
@@ -104,64 +151,90 @@ router.post(
       return;
     }
 
-  const amountDue = parsed.data.amountDue;
-  const amountPaid = parsed.data.amountPaid;
-  if (!Number.isFinite(amountDue) || amountDue <= 0) {
-    res.status(400).json({ error: "amountDue must be a positive number" });
-    return;
-  }
-  if (!Number.isFinite(amountPaid) || amountPaid < 0) {
-    res.status(400).json({ error: "amountPaid cannot be negative" });
-    return;
-  }
-  const autoStatus =
-    amountPaid >= amountDue
-      ? "paid"
-      : amountPaid > 0
-        ? "partially_paid"
-        : parsed.data.status === "overdue"
-          ? "overdue"
-          : "pending";
-  const rawDue = parsed.data.dueDate;
-  const dueDate = rawDue && rawDue instanceof Date && !isNaN(rawDue.getTime())
-    ? rawDue.toISOString().split("T")[0]
-    : new Date().toISOString().split("T")[0];
+    const amountDue = roundMoney(parsed.data.amountDue);
+    const discount = roundMoney(parsed.data.discount ?? (req.body as any)?.discount ?? 0);
+    const amountPaid = roundMoney(parsed.data.amountPaid);
 
-  const [payment] = await db.insert(paymentsTable).values({
-    studentId: parsed.data.studentId,
-    levelId: parsed.data.levelId ?? null,
-    amountDue: amountDue,
-    amountPaid: amountPaid,
-    status: autoStatus,
-    dueDate: dueDate ?? new Date().toISOString().split("T")[0],
-    notes: parsed.data.notes ?? null,
-    paidAt: autoStatus === "paid" ? new Date() : null,
-  }).returning();
+    if (!Number.isFinite(amountDue) || amountDue <= 0) {
+      res.status(400).json({ error: "يجب أن يكون مبلغ الفاتورة أكبر من صفر / amountDue must be a positive number" });
+      return;
+    }
+    if (!Number.isFinite(discount) || discount < 0) {
+      res.status(400).json({ error: "الخصم لا يمكن أن يكون سالباً / discount cannot be negative" });
+      return;
+    }
+    if (discount > amountDue) {
+      res.status(400).json({ error: "الخصم لا يمكن أن يتجاوز قيمة الفاتورة / discount cannot exceed amountDue" });
+      return;
+    }
+    if (!Number.isFinite(amountPaid) || amountPaid < 0) {
+      res.status(400).json({ error: "المبلغ المدفوع لا يمكن أن يكون سالباً / amountPaid cannot be negative" });
+      return;
+    }
 
-  if (!payment) {
-    res.status(500).json({ error: "Failed to create payment" });
-    return;
-  }
+    const netTotal = roundMoney(Math.max(0, amountDue - discount));
+    if (amountPaid > netTotal) {
+      res.status(400).json({ error: "المبلغ المدفوع يتجاوز صافي الفاتورة / amountPaid exceeds net total after discount" });
+      return;
+    }
 
-  const enriched = await enrichPayment(payment);
+    const autoStatus = resolveAutoPaymentStatus(amountPaid, netTotal, parsed.data.status);
+    const rawDue = parsed.data.dueDate;
+    const dueDate = rawDue && rawDue instanceof Date && !isNaN(rawDue.getTime())
+      ? rawDue.toISOString().split("T")[0]
+      : new Date().toISOString().split("T")[0];
+    const rawMethod = (req.body as any)?.paymentMethod;
+    const method = VALID_PAYMENT_METHODS.includes(rawMethod) ? rawMethod : "cash";
 
-  // Notify the parent (if student has one) that a payment was recorded
-  const [studentRow] = await db
-    .select({ parentId: studentsTable.parentId, name: studentsTable.name })
-    .from(studentsTable)
-    .where(eq(studentsTable.id, parsed.data.studentId));
-  if (studentRow?.parentId) {
-    const statusLabel = autoStatus === "paid" ? "تم استلام الدفع" : "تسجيل دفعة جزئية";
-    await createNotification(
-      studentRow.parentId,
-      "payment_received",
-      `${statusLabel} — ${studentRow.name}`,
-      `المبلغ المدفوع: ${amountPaid} دج`,
-      "/payments"
-    );
-  }
+    const payment = await db.transaction(async (txDb) => {
+      const [created] = await txDb.insert(paymentsTable).values({
+        studentId: parsed.data.studentId,
+        levelId: parsed.data.levelId ?? null,
+        amountDue,
+        discount,
+        amountPaid,
+        status: autoStatus,
+        dueDate: dueDate ?? new Date().toISOString().split("T")[0],
+        notes: parsed.data.notes ?? null,
+        paidAt: autoStatus === "paid" ? new Date() : null,
+      }).returning();
 
-  res.status(201).json(enriched);
+      if (created && amountPaid > 0) {
+        await txDb.insert(paymentTransactionsTable).values({
+          paymentId: created.id,
+          amount: amountPaid,
+          paymentMethod: method,
+          transactionDate: new Date().toISOString().split("T")[0],
+          notes: parsed.data.notes ?? "Initial payment",
+        });
+      }
+      return created;
+    });
+
+    if (!payment) {
+      res.status(500).json({ error: "Failed to create payment" });
+      return;
+    }
+
+    const enriched = await enrichPayment(payment);
+
+    // Notify the parent (if student has one) that a payment/invoice was recorded
+    const [studentRow] = await db
+      .select({ parentId: studentsTable.parentId, name: studentsTable.name })
+      .from(studentsTable)
+      .where(eq(studentsTable.id, parsed.data.studentId));
+    if (studentRow?.parentId) {
+      const statusLabel = autoStatus === "paid" ? "تم استلام الدفع" : amountPaid > 0 ? "تسجيل دفعة جزئية" : "فاتورة جديدة";
+      await createNotification(
+        studentRow.parentId,
+        "payment_received",
+        `${statusLabel} — ${studentRow.name}`,
+        `المبلغ المدفوع: ${amountPaid} دج`,
+        "/payments"
+      );
+    }
+
+    res.status(201).json(enriched);
 });
 
 router.get(
@@ -213,35 +286,48 @@ router.put(
       return;
     }
     const oldPayment = access.payment;
+    if (oldPayment.status === "cancelled" || oldPayment.status === "refunded") {
+      res.status(400).json({ error: "لا يمكن تعديل فاتورة ملغاة أو مستردة / Cannot update a cancelled or refunded invoice" });
+      return;
+    }
 
-  if (parsed.data.amountPaid !== undefined && (!Number.isFinite(parsed.data.amountPaid) || parsed.data.amountPaid < 0)) {
-    res.status(400).json({ error: "amountPaid cannot be negative" });
-    return;
-  }
+    if (parsed.data.amountPaid !== undefined && (!Number.isFinite(parsed.data.amountPaid) || parsed.data.amountPaid < 0)) {
+      res.status(400).json({ error: "amountPaid cannot be negative" });
+      return;
+    }
+    if (parsed.data.discount !== undefined && (!Number.isFinite(parsed.data.discount) || parsed.data.discount < 0)) {
+      res.status(400).json({ error: "discount cannot be negative" });
+      return;
+    }
 
-  const updateData: Record<string, unknown> = {};
-  if (parsed.data.amountDue !== undefined) updateData.amountDue = parsed.data.amountDue;
-  if (parsed.data.amountPaid !== undefined) updateData.amountPaid = parsed.data.amountPaid;
-  if (parsed.data.discount !== undefined) updateData.discount = Math.max(0, parsed.data.discount);
-  if (parsed.data.dueDate !== undefined) updateData.dueDate = parsed.data.dueDate;
-  if (parsed.data.notes !== undefined) updateData.notes = parsed.data.notes;
+    const updateData: Record<string, unknown> = {};
+    if (parsed.data.amountDue !== undefined) updateData.amountDue = roundMoney(parsed.data.amountDue);
+    if (parsed.data.amountPaid !== undefined) updateData.amountPaid = roundMoney(parsed.data.amountPaid);
+    if (parsed.data.discount !== undefined) updateData.discount = roundMoney(parsed.data.discount);
+    if (parsed.data.dueDate !== undefined) updateData.dueDate = parsed.data.dueDate;
+    if (parsed.data.notes !== undefined) updateData.notes = parsed.data.notes;
 
-  // Auto-recalculate status from final values
-  const finalAmountDue = parseFloat(String(updateData.amountDue ?? oldPayment.amountDue));
-  const finalDiscount = parseFloat(String(updateData.discount ?? oldPayment.discount ?? "0"));
-  const finalAmountPaid = parseFloat(String(updateData.amountPaid ?? oldPayment.amountPaid));
-  const finalNetTotal = Math.max(0, finalAmountDue - finalDiscount);
-  const autoStatus = finalAmountPaid >= finalNetTotal
-    ? "paid"
-    : finalAmountPaid > 0
-    ? "partially_paid"
-    : "pending";
-  updateData.status = autoStatus;
-  if (autoStatus === "paid" && !oldPayment.paidAt) {
-    updateData.paidAt = new Date();
-  } else if (autoStatus !== "paid") {
-    updateData.paidAt = null;
-  }
+    const finalAmountDue = roundMoney(updateData.amountDue ?? oldPayment.amountDue);
+    const finalDiscount = roundMoney(updateData.discount ?? oldPayment.discount ?? 0);
+    if (finalDiscount > finalAmountDue) {
+      res.status(400).json({ error: "الخصم لا يمكن أن يتجاوز قيمة الفاتورة / Discount cannot exceed amount due" });
+      return;
+    }
+
+    const finalAmountPaid = roundMoney(updateData.amountPaid ?? oldPayment.amountPaid);
+    const finalNetTotal = roundMoney(Math.max(0, finalAmountDue - finalDiscount));
+    if (finalAmountPaid > finalNetTotal) {
+      res.status(400).json({ error: "المبلغ المدفوع يتجاوز صافي الفاتورة / Amount paid exceeds net total" });
+      return;
+    }
+
+    const autoStatus = resolveAutoPaymentStatus(finalAmountPaid, finalNetTotal, parsed.data.status ?? oldPayment.status);
+    updateData.status = autoStatus;
+    if (autoStatus === "paid" && !oldPayment.paidAt) {
+      updateData.paidAt = new Date();
+    } else if (autoStatus !== "paid") {
+      updateData.paidAt = null;
+    }
 
   const [payment] = await db.update(paymentsTable).set(updateData).where(eq(paymentsTable.id, params.data.id)).returning();
   if (!payment) {
@@ -292,6 +378,191 @@ router.put(
 
   res.json(await enrichPayment(payment));
 });
+
+router.delete(
+  "/payments/:id",
+  requireAuth,
+  requireAccess({ roles: ["admin", "accountant"], permission: "payments" }),
+  async (req: Request, res: Response): Promise<void> => {
+    const user = (req as Request & { user: AuthUser }).user;
+    const params = GetPaymentParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+
+    const access = await getAccessiblePayment(user, params.data.id);
+    if (!access) {
+      res.status(404).json({ error: "Payment not found" });
+      return;
+    }
+
+    const txs = await db
+      .select({ id: paymentTransactionsTable.id })
+      .from(paymentTransactionsTable)
+      .where(eq(paymentTransactionsTable.paymentId, params.data.id));
+
+    if (roundMoney(access.payment.amountPaid) > 0 || txs.length > 0) {
+      res.status(409).json({
+        error: "لا يمكن حذف فاتورة مسجّل عليها دفعات؛ استخدم مسار الإلغاء أو الاسترداد / Cannot delete invoice with recorded payments; use refund/cancel instead",
+      });
+      return;
+    }
+
+    await db.delete(paymentsTable).where(eq(paymentsTable.id, params.data.id));
+    res.json({ message: "Invoice deleted." });
+  },
+);
+
+router.post(
+  "/payments/:id/refund",
+  requireAuth,
+  requireAccess({ roles: ["admin", "accountant"], permission: "payments" }),
+  async (req: Request, res: Response): Promise<void> => {
+    const user = (req as Request & { user: AuthUser }).user;
+    const params = GetPaymentParams.safeParse(req.params);
+    if (!params.success) {
+      res.status(400).json({ error: params.error.message });
+      return;
+    }
+
+    const access = await getAccessiblePayment(user, params.data.id);
+    if (!access) {
+      res.status(404).json({ error: "Payment not found" });
+      return;
+    }
+    const payment = access.payment;
+    if (payment.status === "cancelled" || payment.status === "refunded") {
+      res.status(400).json({ error: "الفاتورة ملغاة أو مستردة بالفعل / Invoice is already cancelled or refunded" });
+      return;
+    }
+
+    const { amount: rawAmount, reason, paymentMethod, transactionDate } = req.body as any;
+    const method = VALID_PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : "cash";
+    const txDate = transactionDate && String(transactionDate).trim()
+      ? String(transactionDate).trim()
+      : new Date().toISOString().split("T")[0];
+
+    try {
+      const updated = await db.transaction(async (txDb) => {
+        const currentPaid = await ensureLegacyInitialTransaction(txDb as unknown as typeof db, payment);
+        const due = roundMoney(payment.amountDue);
+        const discount = roundMoney(payment.discount ?? 0);
+        const netTotal = roundMoney(Math.max(0, due - discount));
+
+        if (currentPaid <= 0) {
+          if (rawAmount !== undefined && rawAmount !== null && rawAmount !== "" && Number(rawAmount) > 0) {
+            throw new HttpValidationError(400, "لا يوجد مبلغ مدفوع لاسترداده / No paid amount to refund");
+          }
+          const [cancelledRow] = await txDb
+            .update(paymentsTable)
+            .set({ status: "cancelled", paidAt: null })
+            .where(eq(paymentsTable.id, payment.id))
+            .returning();
+
+          const auditChanges = {
+            status: { old: payment.status, new: "cancelled" },
+            reason: { old: null, new: reason?.trim() || "Cancelled" },
+          };
+          await txDb.insert(paymentEditsTable).values({
+            paymentId: payment.id,
+            editedBy: user.id,
+            changes: auditChanges,
+          });
+          logger.info({ action: "payment_cancelled", userId: user.id, paymentId: payment.id, changes: auditChanges }, "Payment cancellation audit log");
+          return { payment: cancelledRow, refundTx: null, refundAmount: 0 };
+        }
+
+        const refundAmount =
+          rawAmount !== undefined && rawAmount !== null && rawAmount !== ""
+            ? roundMoney(rawAmount)
+            : currentPaid;
+
+        if (!Number.isFinite(refundAmount) || refundAmount <= 0) {
+          throw new HttpValidationError(400, "قيمة الاسترداد يجب أن تكون أكبر من صفر / Refund amount must be positive");
+        }
+        if (refundAmount > currentPaid) {
+          throw new HttpValidationError(400, "قيمة الاسترداد تتجاوز المبلغ المدفوع / Refund amount exceeds total paid");
+        }
+
+        const [refundTx] = await txDb.insert(paymentTransactionsTable).values({
+          paymentId: payment.id,
+          amount: roundMoney(-refundAmount),
+          paymentMethod: method,
+          transactionDate: txDate,
+          notes: reason?.trim() ? `Refund: ${reason.trim()}` : "Refund / استرداد",
+        }).returning();
+
+        const newPaid = roundMoney(Math.max(0, currentPaid - refundAmount));
+        const newStatus = newPaid <= 0 ? "refunded" : newPaid >= netTotal ? "paid" : "partially_paid";
+
+        const [updatedRow] = await txDb
+          .update(paymentsTable)
+          .set({
+            amountPaid: newPaid,
+            status: newStatus as any,
+            paidAt: newStatus === "paid" ? (payment.paidAt ?? new Date()) : null,
+          })
+          .where(eq(paymentsTable.id, payment.id))
+          .returning();
+
+        const auditChanges = {
+          refundTransaction: {
+            old: null,
+            new: {
+              transactionId: refundTx.id,
+              amount: refundTx.amount,
+              paymentMethod: refundTx.paymentMethod,
+              transactionDate: refundTx.transactionDate,
+              notes: refundTx.notes ?? null,
+            },
+          },
+          amountPaid: { old: currentPaid, new: newPaid },
+          status: { old: payment.status, new: newStatus },
+        };
+        await txDb.insert(paymentEditsTable).values({
+          paymentId: payment.id,
+          editedBy: user.id,
+          changes: auditChanges,
+        });
+        logger.info({ action: "payment_refunded", userId: user.id, paymentId: payment.id, refundTxId: refundTx.id, changes: auditChanges }, "Payment refund audit log");
+
+        return { payment: updatedRow, refundTx, refundAmount };
+      });
+
+      const [studentRow] = await db
+        .select({ parentId: studentsTable.parentId, name: studentsTable.name })
+        .from(studentsTable)
+        .where(eq(studentsTable.id, payment.studentId));
+      if (studentRow?.parentId) {
+        const msg = updated.refundAmount > 0
+          ? `تم تسجيل استرداد بقيمة ${updated.refundAmount} دج`
+          : "تم إلغاء الفاتورة";
+        await createNotification(
+          studentRow.parentId,
+          "payment",
+          `${updated.refundAmount > 0 ? "استرداد مالي" : "إلغاء فاتورة"} — ${studentRow.name}`,
+          msg,
+          "/payments"
+        );
+      }
+
+      const enriched = updated.payment ? await enrichPayment(updated.payment) : null;
+      res.json({
+        payment: enriched,
+        refundTransaction: updated.refundTx
+          ? { ...updated.refundTx, createdAt: updated.refundTx.createdAt.toISOString() }
+          : null,
+      });
+    } catch (err) {
+      if (err instanceof HttpValidationError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  },
+);
 
 router.get(
   "/payments/:id/edits",
@@ -411,7 +682,7 @@ router.get(
 router.post(
   "/payments/:id/transactions",
   requireAuth,
-  requireAccess({ roles: ["admin", "accountant"], permission: "payments" }),
+  requireAccess({ roles: ["admin", "accountant", "branch_manager", "receptionist"], permission: "payments" }),
   async (req: Request, res: Response): Promise<void> => {
     const user = (req as Request & { user: AuthUser }).user;
     const paymentId = parseInt((req.params.id as string), 10);
@@ -421,75 +692,125 @@ router.post(
     if (!access) { res.status(404).json({ error: "Payment not found" }); return; }
     const payment = access.payment;
 
-  const { amount, paymentMethod, transactionDate, notes, discount: discountRaw } = req.body as any;
-  const parsedAmount = Number(amount);
-  if (amount === undefined || amount === null || amount === "" || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-    res.status(400).json({ error: "Valid amount is required." }); return;
-  }
-  if (!transactionDate) { res.status(400).json({ error: "Transaction date is required." }); return; }
-  let newDiscountValue = payment.discount ?? 0;
-  if (discountRaw !== undefined && discountRaw !== null && discountRaw !== "") {
-    const parsedDiscount = Number(discountRaw);
-    if (!Number.isFinite(parsedDiscount) || parsedDiscount < 0) {
-      res.status(400).json({ error: "Discount cannot be negative." }); return;
+    if (payment.status === "cancelled" || payment.status === "refunded") {
+      res.status(400).json({ error: "لا يمكن تسجيل دفعة على فاتورة ملغاة أو مستردة / Cannot add payment to a cancelled or refunded invoice" });
+      return;
     }
-    newDiscountValue = parsedDiscount;
-  }
-  const validMethods = ["cash", "bank_transfer", "cheque", "online"];
-  const method = validMethods.includes(paymentMethod) ? paymentMethod : "cash";
 
-  const oldAmountPaid = parseFloat((payment.amountPaid ?? 0) as unknown as string);
-  const oldDiscount = parseFloat((payment.discount ?? 0) as unknown as string);
-  const oldStatus = payment.status;
+    const { amount, paymentMethod, transactionDate, notes, discount: discountRaw } = req.body as any;
+    const parsedAmount = roundMoney(amount);
+    if (amount === undefined || amount === null || amount === "" || !Number.isFinite(Number(amount)) || parsedAmount <= 0) {
+      res.status(400).json({ error: "المبلغ يجب أن يكون أكبر من صفر / Valid positive amount is required." }); return;
+    }
+    if (!transactionDate || !String(transactionDate).trim()) {
+      res.status(400).json({ error: "تاريخ الدفع مطلوب / Transaction date is required." }); return;
+    }
 
-  const [tx] = await db.insert(paymentTransactionsTable).values({
-    paymentId,
-    amount: parsedAmount,
-    paymentMethod: method,
-    transactionDate,
-    notes: notes?.trim() || null,
-  }).returning();
+    const due = roundMoney(payment.amountDue);
+    let newDiscountValue = roundMoney(payment.discount ?? 0);
+    if (discountRaw !== undefined && discountRaw !== null && discountRaw !== "") {
+      const parsedDiscount = roundMoney(discountRaw);
+      if (!Number.isFinite(Number(discountRaw)) || parsedDiscount < 0) {
+        res.status(400).json({ error: "الخصم لا يمكن أن يكون سالباً / Discount cannot be negative." }); return;
+      }
+      if (parsedDiscount > due) {
+        res.status(400).json({ error: "الخصم لا يمكن أن يتجاوز قيمة الفاتورة / Discount cannot exceed amount due." }); return;
+      }
+      newDiscountValue = parsedDiscount;
+    }
 
-  // Recompute amountPaid from all transactions for this payment
-  const [agg] = await db.select({ total: sql<string>`COALESCE(SUM(amount), 0)` })
-    .from(paymentTransactionsTable).where(eq(paymentTransactionsTable.paymentId, paymentId));
-  const newPaid = parseFloat(parseFloat(agg?.total ?? "0").toFixed(2));
-  const due = payment.amountDue;
-  const newDiscount = parseFloat(newDiscountValue.toFixed(2));
-  const netTotal = Math.max(0, due - newDiscount);
-  const newStatus = newPaid >= netTotal ? "paid" : newPaid > 0 ? "partially_paid" : "pending";
+    const method = VALID_PAYMENT_METHODS.includes(paymentMethod) ? paymentMethod : "cash";
+    const oldAmountPaid = roundMoney(payment.amountPaid ?? 0);
+    const oldDiscount = roundMoney(payment.discount ?? 0);
+    const oldStatus = payment.status;
 
-  await db.update(paymentsTable)
-    .set({ amountPaid: newPaid, discount: newDiscount, status: newStatus as any, paidAt: newStatus === "paid" ? new Date() : null })
-    .where(eq(paymentsTable.id, paymentId));
+    try {
+      const result = await db.transaction(async (txDb) => {
+        const currentPaid = await ensureLegacyInitialTransaction(txDb as unknown as typeof db, payment);
+        const newDiscount = roundMoney(newDiscountValue);
+        const netTotal = roundMoney(Math.max(0, due - newDiscount));
+        const remainingBalance = roundMoney(Math.max(0, netTotal - currentPaid));
 
-  const auditChanges: Record<string, { old: unknown; new: unknown }> = {
-    transactionAdded: {
-      old: null,
-      new: {
-        transactionId: tx.id,
-        amount: tx.amount,
-        paymentMethod: tx.paymentMethod,
-        transactionDate: tx.transactionDate,
-        notes: tx.notes ?? null,
-      },
-    },
-    amountPaid: { old: oldAmountPaid, new: newPaid },
-    status: { old: oldStatus, new: newStatus },
-  };
-  if (newDiscount !== oldDiscount) {
-    auditChanges.discount = { old: oldDiscount, new: newDiscount };
-  }
+        if (parsedAmount > remainingBalance) {
+          throw new HttpValidationError(
+            400,
+            `المبلغ المدفوع (${parsedAmount} دج) يتجاوز الرصيد المتبقي (${remainingBalance} دج) / Payment exceeds remaining balance (${remainingBalance})`,
+          );
+        }
 
-  await db.insert(paymentEditsTable).values({
-    paymentId,
-    editedBy: user.id,
-    changes: auditChanges,
-  });
-  logger.info({ action: "transaction_added", userId: user.id, paymentId, txId: tx.id, changes: auditChanges }, "Payment transaction audit log");
+        const [tx] = await txDb.insert(paymentTransactionsTable).values({
+          paymentId,
+          amount: parsedAmount,
+          paymentMethod: method,
+          transactionDate: String(transactionDate).trim(),
+          notes: notes?.trim() || null,
+        }).returning();
 
-  res.status(201).json({ ...tx, amount: tx.amount, createdAt: tx.createdAt.toISOString() });
-});
+        const newPaid = roundMoney(currentPaid + parsedAmount);
+        const newStatus = resolveAutoPaymentStatus(newPaid, netTotal);
+
+        await txDb.update(paymentsTable)
+          .set({
+            amountPaid: newPaid,
+            discount: newDiscount,
+            status: newStatus as any,
+            paidAt: newStatus === "paid" ? new Date() : null,
+          })
+          .where(eq(paymentsTable.id, paymentId));
+
+        const auditChanges: Record<string, { old: unknown; new: unknown }> = {
+          transactionAdded: {
+            old: null,
+            new: {
+              transactionId: tx.id,
+              amount: tx.amount,
+              paymentMethod: tx.paymentMethod,
+              transactionDate: tx.transactionDate,
+              notes: tx.notes ?? null,
+            },
+          },
+          amountPaid: { old: oldAmountPaid, new: newPaid },
+          status: { old: oldStatus, new: newStatus },
+        };
+        if (newDiscount !== oldDiscount) {
+          auditChanges.discount = { old: oldDiscount, new: newDiscount };
+        }
+
+        await txDb.insert(paymentEditsTable).values({
+          paymentId,
+          editedBy: user.id,
+          changes: auditChanges,
+        });
+        logger.info({ action: "transaction_added", userId: user.id, paymentId, txId: tx.id, changes: auditChanges }, "Payment transaction audit log");
+
+        return { tx, newPaid, newStatus, remainingAfter: roundMoney(Math.max(0, netTotal - newPaid)) };
+      });
+
+      const [studentRow] = await db
+        .select({ parentId: studentsTable.parentId, name: studentsTable.name })
+        .from(studentsTable)
+        .where(eq(studentsTable.id, payment.studentId));
+      if (studentRow?.parentId) {
+        const statusLabel = result.newStatus === "paid" ? "تم استلام كامل الدفع" : "تسجيل دفعة جزئية";
+        await createNotification(
+          studentRow.parentId,
+          "payment_received",
+          `${statusLabel} — ${studentRow.name}`,
+          `المبلغ المدفوع: ${parsedAmount} دج · المتبقي: ${result.remainingAfter} دج`,
+          "/payments"
+        );
+      }
+
+      res.status(201).json({ ...result.tx, amount: roundMoney(result.tx.amount), createdAt: result.tx.createdAt.toISOString() });
+    } catch (err) {
+      if (err instanceof HttpValidationError) {
+        res.status(err.status).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  },
+);
 
 router.delete(
   "/payments/:paymentId/transactions/:txId",
@@ -522,11 +843,11 @@ router.delete(
     if (payment) {
       const [agg] = await db.select({ total: sql<string>`COALESCE(SUM(amount), 0)` })
         .from(paymentTransactionsTable).where(eq(paymentTransactionsTable.paymentId, paymentId));
-      const newPaid = parseFloat(parseFloat(agg?.total ?? "0").toFixed(2));
-      const due = payment.amountDue;
-      const existingDiscount = payment.discount ?? 0;
-      const netTotal = Math.max(0, due - existingDiscount);
-      const newStatus = newPaid >= netTotal ? "paid" : newPaid > 0 ? "partially_paid" : "pending";
+      const newPaid = roundMoney(Math.max(0, roundMoney(agg?.total ?? 0)));
+      const due = roundMoney(payment.amountDue);
+      const existingDiscount = roundMoney(payment.discount ?? 0);
+      const netTotal = roundMoney(Math.max(0, due - existingDiscount));
+      const newStatus = resolveAutoPaymentStatus(newPaid, netTotal);
       await db.update(paymentsTable)
         .set({ amountPaid: newPaid, status: newStatus as any, paidAt: newStatus === "paid" ? (payment.paidAt ?? new Date()) : null })
         .where(eq(paymentsTable.id, paymentId));
@@ -721,7 +1042,7 @@ router.get(
       return;
     }
 
-    const debtFilter = sql`(CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0) - CAST(${paymentsTable.amountPaid} AS REAL)) > 0`;
+    const debtFilter = sql`(${paymentsTable.status} NOT IN ('cancelled', 'refunded')) AND (CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0) - CAST(${paymentsTable.amountPaid} AS REAL)) > 0`;
 
     // Single query: join payments → students → levels, group by student,
     // filter to only students with remaining balance > 0.
@@ -753,7 +1074,7 @@ router.get(
       )
       .orderBy(sql`MIN(${paymentsTable.dueDate})`);
 
-  const totalDebt = debtRows.reduce((s, r) => s + r.balance, 0);
+  const totalDebt = roundMoney(debtRows.reduce((s, r) => s + roundMoney(r.balance), 0));
 
   res.json({
     totalDebt,
@@ -761,9 +1082,9 @@ router.get(
       studentId: r.studentId,
       studentName: r.studentName ?? "Unknown",
       levelName: r.levelName ?? null,
-      amountDue: r.totalDue,
-      amountPaid: r.totalPaid,
-      balance: r.balance,
+      amountDue: roundMoney(r.totalDue),
+      amountPaid: roundMoney(r.totalPaid),
+      balance: roundMoney(r.balance),
       oldestDueDate: r.oldestDueDate,
     })),
   });

@@ -15,6 +15,7 @@ export interface AddTransactionBody {
   amount: number;
   paymentMethod: "cash" | "bank_transfer" | "cheque" | "online";
   transactionDate: string;
+  discount?: number;
   notes?: string;
 }
 
@@ -72,6 +73,10 @@ export const useAddTransaction = () => {
       qc.invalidateQueries({ queryKey: txQueryKey(paymentId) });
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["debt-summary"] });
+      qc.invalidateQueries({ queryKey: ["/api/payments"] });
+      qc.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      qc.invalidateQueries({ queryKey: ["/api/students"] });
+      qc.invalidateQueries({ queryKey: ["/api/debt-summary"] });
     },
   });
 };
@@ -85,6 +90,10 @@ export const useDeleteTransaction = () => {
       qc.invalidateQueries({ queryKey: txQueryKey(paymentId) });
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["debt-summary"] });
+      qc.invalidateQueries({ queryKey: ["/api/payments"] });
+      qc.invalidateQueries({ queryKey: ["/api/dashboard"] });
+      qc.invalidateQueries({ queryKey: ["/api/students"] });
+      qc.invalidateQueries({ queryKey: ["/api/debt-summary"] });
     },
   });
 };

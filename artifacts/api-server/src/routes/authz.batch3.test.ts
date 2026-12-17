@@ -439,7 +439,7 @@ describe("Group E Batch 3 — Expenses, Payments, Observations, Consultations, M
 
   describe("3. Payments (payments.ts) IDOR, role restrictions & cross-branch isolation", () => {
     it("isolates payments, receipts, transactions & debt-summary by student ownership and branch", async () => {
-      // Receptionist A sees only paymentA and cannot mutate existing payment or add transactions
+      // Receptionist A sees only paymentA, cannot PUT invoice directly (403), can record installment on own branch (201), blocked cross-branch (404)
       const recList = await authGet("/api/payments", ids.receptionistAToken);
       expect(recList.status).toBe(200);
       expect(recList.body.map((p: any) => p.id)).toEqual([ids.paymentAId]);
@@ -456,7 +456,16 @@ describe("Group E Batch 3 — Expenses, Payments, Observations, Consultations, M
             transactionDate: "2026-11-05",
           })
         ).status,
-      ).toBe(403);
+      ).toBe(201);
+      expect(
+        (
+          await authMutate("post", `/api/payments/${ids.paymentBId}/transactions`, ids.receptionistAToken).send({
+            amount: 500,
+            paymentMethod: "cash",
+            transactionDate: "2026-11-05",
+          })
+        ).status,
+      ).toBe(404);
 
       // Parent A sees only paymentA, blocked from paymentB & txB (404), blocked from writes (403)
       const parentList = await authGet("/api/payments", ids.parentAToken);

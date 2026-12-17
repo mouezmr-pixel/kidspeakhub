@@ -123,7 +123,7 @@ router.get("/public/levels", async (_req: Request, res: Response): Promise<void>
           teacherName: usersTable.name,
           teacherPhoto: usersTable.profilePicture,
           teacherSpecialization: usersTable.specialization,
-          enrolledCount: sql<number>`(SELECT COUNT(*) FROM group_students WHERE group_id = ${groupsTable.id})::int`,
+          enrolledCount: sql<number>`CAST((SELECT COUNT(*) FROM group_students WHERE group_id = ${groupsTable.id}) AS INTEGER)`,
         })
         .from(groupsTable)
         .leftJoin(usersTable, eq(groupsTable.teacherId, usersTable.id))

@@ -367,10 +367,11 @@ export const useRequestEnrollment = (campaignId: number | null) => {
   });
 };
 
-export const useListMarketingEnrollmentRequests = () =>
+export const useListMarketingEnrollmentRequests = (options?: { enabled?: boolean }) =>
   useQuery<MarketingEnrollmentRequest[]>({
     queryKey: ["marketing-enrollment-requests"],
     queryFn: () => customFetch("/api/marketing-enrollment-requests"),
+    enabled: options?.enabled ?? true,
   });
 
 export const useApproveMarketingEnrollment = () => {

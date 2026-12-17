@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
-import { db, salariesTable, expensesTable, usersTable, paymentsTable, studentsTable } from "@workspace/db";
-import { eq, desc, and, gte, lt, inArray, sql } from "drizzle-orm";
+import { db, roundMoney, salariesTable, expensesTable, usersTable, paymentsTable, paymentTransactionsTable, studentsTable } from "@workspace/db";
+import { eq, desc, and, gte, lte, lt, inArray, sql } from "drizzle-orm";
 import { requireAuth, requireAccess, type AuthUser } from "../middlewares/auth";
 import { isPrimaryAdmin } from "../lib/ownership";
 
@@ -70,6 +70,9 @@ router.get("/salaries/admin-summary", requireAuth, requireAdminSalariesAccess, a
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
   const nextMonthStart = new Date(now.getFullYear(), now.getMonth() + 1, 1);
   const monthPrefix = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const startDate = `${monthPrefix}-01`;
+  const daysInMonth = new Date(Date.UTC(now.getFullYear(), now.getMonth() + 1, 0)).getUTCDate();
+  const endDate = `${monthPrefix}-${String(daysInMonth).padStart(2, "0")}`;
 
   const [latestSalary] = await db
     .select({
@@ -83,36 +86,58 @@ router.get("/salaries/admin-summary", requireAuth, requireAdminSalariesAccess, a
     .orderBy(desc(salariesTable.paidAt))
     .limit(1);
 
-  let totalRevenue = 0;
-  if (isPrimaryAdmin(user)) {
-    const [revenueRow] = await db
-      .select({
-        total: sql<number>`CAST(COALESCE(SUM(CAST(${paymentsTable.amountPaid} AS REAL)), 0) AS REAL)`,
-      })
-      .from(paymentsTable)
-      .where(and(gte(paymentsTable.paidAt, monthStart), lt(paymentsTable.paidAt, nextMonthStart)));
-    totalRevenue = revenueRow?.total ?? 0;
-  } else {
+  let branchStudentIds: number[] | null = null;
+  if (!isPrimaryAdmin(user)) {
     const branchStudents = await db
       .select({ id: studentsTable.id })
       .from(studentsTable)
       .where(eq(studentsTable.branchId, user.branchId!));
-    const branchStudentIds = branchStudents.map((s) => s.id);
-    if (branchStudentIds.length > 0) {
-      const [revenueRow] = await db
+    branchStudentIds = branchStudents.map((s) => s.id);
+  }
+
+  let totalRevenue = 0;
+  if (branchStudentIds === null || branchStudentIds.length > 0) {
+    const studentCond = branchStudentIds !== null ? inArray(paymentsTable.studentId, branchStudentIds) : undefined;
+    const [[txRev], [legacyRev]] = await Promise.all([
+      db
+        .select({
+          total: sql<number>`CAST(COALESCE(SUM(CAST(${paymentTransactionsTable.amount} AS REAL)), 0) AS REAL)`,
+        })
+        .from(paymentTransactionsTable)
+        .innerJoin(paymentsTable, eq(paymentTransactionsTable.paymentId, paymentsTable.id))
+        .where(
+          studentCond
+            ? and(
+                studentCond,
+                gte(paymentTransactionsTable.transactionDate, startDate),
+                lte(paymentTransactionsTable.transactionDate, endDate),
+              )
+            : and(
+                gte(paymentTransactionsTable.transactionDate, startDate),
+                lte(paymentTransactionsTable.transactionDate, endDate),
+              ),
+        ),
+      db
         .select({
           total: sql<number>`CAST(COALESCE(SUM(CAST(${paymentsTable.amountPaid} AS REAL)), 0) AS REAL)`,
         })
         .from(paymentsTable)
         .where(
-          and(
-            inArray(paymentsTable.studentId, branchStudentIds),
-            gte(paymentsTable.paidAt, monthStart),
-            lt(paymentsTable.paidAt, nextMonthStart),
-          ),
-        );
-      totalRevenue = revenueRow?.total ?? 0;
-    }
+          studentCond
+            ? and(
+                studentCond,
+                gte(paymentsTable.paidAt, monthStart),
+                lt(paymentsTable.paidAt, nextMonthStart),
+                sql`NOT EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.payment_id = ${paymentsTable.id})`,
+              )
+            : and(
+                gte(paymentsTable.paidAt, monthStart),
+                lt(paymentsTable.paidAt, nextMonthStart),
+                sql`NOT EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.payment_id = ${paymentsTable.id})`,
+              ),
+        ),
+    ]);
+    totalRevenue = roundMoney(roundMoney(txRev?.total ?? 0) + roundMoney(legacyRev?.total ?? 0));
   }
 
   const [expenseRow] = await db
@@ -126,13 +151,13 @@ router.get("/salaries/admin-summary", requireAuth, requireAdminSalariesAccess, a
         : and(eq(expensesTable.branchId, user.branchId!), sql`${expensesTable.expenseDate} LIKE ${monthPrefix + "%"}`),
     );
 
-  const totalExpenses = expenseRow?.total ?? 0;
-  const netRevenue = totalRevenue - totalExpenses;
+  const totalExpenses = roundMoney(expenseRow?.total ?? 0);
+  const netRevenue = roundMoney(totalRevenue - totalExpenses);
 
-  const baseSalary = latestSalary?.amount ?? 0;
+  const baseSalary = roundMoney(latestSalary?.amount ?? 0);
   const profitSharePercent = latestSalary?.profitSharePercent ?? null;
-  const profitShareAmount = profitSharePercent != null ? (profitSharePercent / 100) * netRevenue : null;
-  const totalEarnings = baseSalary + (profitShareAmount ?? 0);
+  const profitShareAmount = profitSharePercent != null ? roundMoney((profitSharePercent / 100) * netRevenue) : null;
+  const totalEarnings = roundMoney(baseSalary + (profitShareAmount ?? 0));
 
   res.json({
     baseSalary,

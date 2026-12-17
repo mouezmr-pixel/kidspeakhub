@@ -1,3 +1,5 @@
+import { formatDZD } from "./format-currency";
+
 export const ar = {
   nav: {
     dashboard: "لوحة التحكم",
@@ -1569,6 +1571,8 @@ export const ar = {
     partially_paid: "مدفوع جزئيًا",
     pending: "قيد الانتظار",
     overdue: "متأخر",
+    cancelled: "ملغى",
+    refunded: "مسترد",
     unknown: "غير معروف",
     active: "نشط",
     inactive: "غير نشط",
@@ -1678,8 +1682,8 @@ export const ar = {
   },
   currency: {
     symbol: "د.ج",
-    format: (amount: number) => `${amount.toLocaleString()} د.ج`,
-    formatFixed: (amount: number) => `${amount.toFixed(2)} د.ج`,
-    tickFormat: (v: number) => `${v} د.ج`,
+    format: (amount: number) => formatDZD(amount, "ar"),
+    formatFixed: (amount: number) => formatDZD(amount, "ar"),
+    tickFormat: (v: number) => formatDZD(v, "ar"),
   },
 } as const;

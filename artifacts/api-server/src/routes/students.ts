@@ -1,7 +1,7 @@
 import { Router, type IRouter, type Request, type Response } from "express";
 import { eq, ilike, or, sql, desc, and, count, inArray } from "drizzle-orm";
 import bcrypt from "bcryptjs";
-import { db, studentsTable, usersTable, levelsTable, evaluationsTable, paymentsTable, sessionAttendanceTable, classSessionsTable, observationsTable, messagesTable, groupStudentsTable, groupsTable, programsTable, supportSessionsTable, branchesTable, adhocSessionsTable, confidenceMetricsTable, performanceReportsTable, marketingEnrollmentRequestsTable, leadsTable } from "@workspace/db";
+import { db, roundMoney, studentsTable, usersTable, levelsTable, evaluationsTable, paymentsTable, paymentTransactionsTable, sessionAttendanceTable, classSessionsTable, observationsTable, messagesTable, groupStudentsTable, groupsTable, programsTable, supportSessionsTable, branchesTable, adhocSessionsTable, confidenceMetricsTable, performanceReportsTable, marketingEnrollmentRequestsTable, leadsTable } from "@workspace/db";
 import { CreateStudentBody, UpdateStudentBody, GetStudentParams, ListStudentsQueryParams } from "@workspace/api-zod";
 import { requireAuth, requireAccess, type AuthUser } from "../middlewares/auth";
 import { getAccessibleStudent, getAccessibleStudentIds, isPrimaryAdmin, resolveBranchIdForWrite } from "../lib/ownership";
@@ -164,80 +164,75 @@ router.post(
     return;
   }
 
+  const initialPaymentAmount = roundMoney(
+    typeof body.initialPaymentAmount === "number"
+      ? body.initialPaymentAmount
+      : parseFloat((body.initialPaymentAmount as string) || "0") || 0,
+  );
+  const initialDiscount = roundMoney(
+    typeof body.discount === "number"
+      ? body.discount
+      : parseFloat((body.discount as string) || "0") || 0,
+  );
+  if (initialPaymentAmount < 0 || initialDiscount < 0) {
+    res.status(400).json({ error: "المبلغ المدفوع والخصم لا يمكن أن يكونا سالبين / Payment and discount cannot be negative" });
+    return;
+  }
+
+  let levelPrice = 0;
+  if (parsed.data.levelId) {
+    const [level] = await db.select({ price: levelsTable.price }).from(levelsTable).where(eq(levelsTable.id, parsed.data.levelId));
+    if (level) levelPrice = roundMoney(level.price);
+  }
+  if (levelPrice > 0) {
+    if (initialDiscount > levelPrice) {
+      res.status(400).json({ error: "الخصم لا يمكن أن يتجاوز سعر المستوى / Discount cannot exceed level price" });
+      return;
+    }
+    const netDue = roundMoney(Math.max(0, levelPrice - initialDiscount));
+    if (initialPaymentAmount > netDue) {
+      res.status(400).json({ error: "الدفعة المبدئية تتجاوز صافي الفاتورة / Initial payment exceeds net amount due" });
+      return;
+    }
+  }
+
   const resolvedBranchId = await resolveBranchIdForWrite(
     actingUser,
     body.branchId ? parseInt(body.branchId as string) : null,
   );
 
-  const [student] = await db.insert(studentsTable).values({
-    name: parsed.data.name,
-    gender: (body.gender as string | null) ?? null,
-    dateOfBirth: parsed.data.dateOfBirth instanceof Date ? parsed.data.dateOfBirth.toISOString().split("T")[0] : (parsed.data.dateOfBirth ?? null),
-    levelId: parsed.data.levelId ?? null,
-    parentId: parsed.data.parentId ?? null,
-    teacherId: parsed.data.teacherId ?? null,
-    enrollmentDate: parsed.data.enrollmentDate instanceof Date ? parsed.data.enrollmentDate.toISOString().split("T")[0] : String(parsed.data.enrollmentDate),
-    behavioralFlags: parsed.data.behavioralFlags ?? [],
-    notes: parsed.data.notes ?? null,
-    guardianRelationship: (body.guardianRelationship as string | null) ?? null,
-    guardianName: (body.guardianName as string | null) ?? null,
-    guardianPhone: (body.guardianPhone as string | null) ?? null,
-    guardianPhone2: (body.guardianPhone2 as string | null) ?? null,
-    guardianOccupation: (body.guardianOccupation as string | null) ?? null,
-    medicalAlerts: (body.medicalAlerts as string | null) ?? null,
-    referralSource: (body.referralSource as string | null) ?? null,
-    branchId: resolvedBranchId,
-  }).returning();
+  // Resolve or auto-link existing parent for siblings sharing phone/email
+  let resolvedParentId: number | null = parsed.data.parentId ?? null;
+  const phoneDigits = guardianPhone ? guardianPhone.replace(/[^0-9]/g, "") : "";
+  const derivedParentEmail = phoneDigits ? `parent.${phoneDigits}@kidspeak.local` : null;
 
-  if (!student) {
-    res.status(500).json({ error: "Failed to create student" });
-    return;
-  }
+  if (!resolvedParentId && guardianPhone) {
+    const lookupConds = [eq(usersTable.phone, guardianPhone)];
+    if (derivedParentEmail) lookupConds.push(eq(usersTable.email, derivedParentEmail));
+    const existingParents = await db
+      .select({ id: usersTable.id, branchId: usersTable.branchId })
+      .from(usersTable)
+      .where(and(eq(usersTable.role, "parent"), or(...lookupConds)));
 
-  // Auto-create initial payment if amount specified
-  const initialPaymentAmount = typeof body.initialPaymentAmount === "number" ? body.initialPaymentAmount : parseFloat(body.initialPaymentAmount as string || "0") || 0;
-  const initialDiscount = typeof body.discount === "number" ? body.discount : parseFloat(body.discount as string || "0") || 0;
-  const paymentMethod = (body.paymentMethod as string | null) ?? null;
-
-  if (initialPaymentAmount > 0 || parsed.data.levelId) {
-    try {
-      let amountDue = 0;
-      const levelId = parsed.data.levelId ?? null;
-      if (levelId) {
-        const [level] = await db.select({ price: levelsTable.price }).from(levelsTable).where(eq(levelsTable.id, levelId));
-        if (level) amountDue = parseFloat(level.price as unknown as string);
-      }
-      if (amountDue > 0) {
-        const discount = Math.min(Math.max(0, initialDiscount), amountDue);
-        const netDue = amountDue - discount;
-        const amountPaid = Math.min(initialPaymentAmount, netDue);
-        const status = amountPaid >= netDue ? "paid" : amountPaid > 0 ? "partially_paid" : "pending";
-        const today = new Date().toISOString().split("T")[0];
-        await db.insert(paymentsTable).values({
-          studentId: student.id,
-          levelId,
-          amountDue,
-          discount,
-          amountPaid,
-          status,
-          dueDate: today,
-          notes: paymentMethod ? `Payment method: ${paymentMethod}` : null,
-          paidAt: status === "paid" ? new Date() : null,
-        } as any);
-      }
-    } catch (err) {
-      console.error("Failed to create initial payment:", err);
+    const matchingParent = existingParents.find(
+      (p) => isPrimaryAdmin(actingUser) || p.branchId === null || p.branchId === resolvedBranchId,
+    );
+    if (matchingParent) {
+      resolvedParentId = matchingParent.id;
     }
   }
 
-  // Auto-create parent account if requested
-  if (createParentAccount && guardianPhone && parentPassword && guardianName) {
-    try {
-      const fakeEmail = `parent.${guardianPhone.replace(/[^0-9]/g, "")}@kidspeak.local`;
+  const validMethods = ["cash", "bank_transfer", "cheque", "online"] as const;
+  const rawMethod = (body.paymentMethod as string | null) ?? "cash";
+  const paymentMethod = validMethods.includes(rawMethod as any) ? (rawMethod as typeof validMethods[number]) : "cash";
+
+  const student = await db.transaction(async (txDb) => {
+    // Auto-create parent account if requested and no existing parent matched
+    if (!resolvedParentId && createParentAccount && guardianPhone && parentPassword && guardianName && derivedParentEmail) {
       const passwordHash = await bcrypt.hash(parentPassword, 10);
-      const [parentUser] = await db.insert(usersTable).values({
+      const [parentUser] = await txDb.insert(usersTable).values({
         name: guardianName,
-        email: fakeEmail,
+        email: derivedParentEmail,
         phone: guardianPhone,
         passwordHash,
         role: "parent",
@@ -245,11 +240,68 @@ router.post(
         branchId: resolvedBranchId,
       }).returning({ id: usersTable.id });
       if (parentUser) {
-        await db.update(studentsTable).set({ parentId: parentUser.id }).where(eq(studentsTable.id, student.id));
+        resolvedParentId = parentUser.id;
       }
-    } catch (err) {
-      console.error("Failed to create parent account:", err);
     }
+
+    const [createdStudent] = await txDb.insert(studentsTable).values({
+      name: parsed.data.name,
+      gender: (body.gender as string | null) ?? null,
+      dateOfBirth: parsed.data.dateOfBirth instanceof Date ? parsed.data.dateOfBirth.toISOString().split("T")[0] : (parsed.data.dateOfBirth ?? null),
+      levelId: parsed.data.levelId ?? null,
+      parentId: resolvedParentId,
+      teacherId: parsed.data.teacherId ?? null,
+      enrollmentDate: parsed.data.enrollmentDate instanceof Date ? parsed.data.enrollmentDate.toISOString().split("T")[0] : String(parsed.data.enrollmentDate),
+      behavioralFlags: parsed.data.behavioralFlags ?? [],
+      notes: parsed.data.notes ?? null,
+      guardianRelationship: (body.guardianRelationship as string | null) ?? null,
+      guardianName: (body.guardianName as string | null) ?? null,
+      guardianPhone: (body.guardianPhone as string | null) ?? null,
+      guardianPhone2: (body.guardianPhone2 as string | null) ?? null,
+      guardianOccupation: (body.guardianOccupation as string | null) ?? null,
+      medicalAlerts: (body.medicalAlerts as string | null) ?? null,
+      referralSource: (body.referralSource as string | null) ?? null,
+      branchId: resolvedBranchId,
+    }).returning();
+
+    if (!createdStudent) return null;
+
+    if ((initialPaymentAmount > 0 || parsed.data.levelId) && levelPrice > 0) {
+      const discount = roundMoney(Math.min(Math.max(0, initialDiscount), levelPrice));
+      const netDue = roundMoney(Math.max(0, levelPrice - discount));
+      const amountPaid = roundMoney(Math.min(initialPaymentAmount, netDue));
+      const status = amountPaid >= netDue ? "paid" : amountPaid > 0 ? "partially_paid" : "pending";
+      const today = new Date().toISOString().split("T")[0];
+
+      const [createdPayment] = await txDb.insert(paymentsTable).values({
+        studentId: createdStudent.id,
+        levelId: parsed.data.levelId ?? null,
+        amountDue: levelPrice,
+        discount,
+        amountPaid,
+        status,
+        dueDate: today,
+        notes: rawMethod ? `Payment method: ${rawMethod}` : null,
+        paidAt: status === "paid" ? new Date() : null,
+      } as any).returning();
+
+      if (createdPayment && amountPaid > 0) {
+        await txDb.insert(paymentTransactionsTable).values({
+          paymentId: createdPayment.id,
+          amount: amountPaid,
+          paymentMethod,
+          transactionDate: today,
+          notes: "Initial enrollment payment",
+        });
+      }
+    }
+
+    return createdStudent;
+  });
+
+  if (!student) {
+    res.status(500).json({ error: "Failed to create student" });
+    return;
   }
 
   // If this student was created from a marketing enrollment request, mark it as approved
@@ -262,7 +314,12 @@ router.post(
         .select()
         .from(marketingEnrollmentRequestsTable)
         .where(eq(marketingEnrollmentRequestsTable.id, marketingRequestId));
-      if (reqRow && reqRow.status === "pending") {
+      const branchAllowed =
+        reqRow &&
+        (isPrimaryAdmin(actingUser) ||
+          reqRow.branchId === null ||
+          reqRow.branchId === actingUser.branchId);
+      if (reqRow && branchAllowed && reqRow.status === "pending") {
         await db
           .update(marketingEnrollmentRequestsTable)
           .set({ status: "approved", updatedAt: new Date() })

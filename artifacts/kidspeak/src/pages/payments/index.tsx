@@ -39,6 +39,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { ListPaymentsStatus } from "@workspace/api-client-react";
 import { useLanguage } from "@/contexts/language-context";
+import { formatLocalizedDate, formatPaymentNote } from "@/lib/format-currency";
 
 const BRAND_BLUE = "#1B2E8F";
 const BRAND_YELLOW = "#F5A600";
@@ -115,25 +116,26 @@ function TransactionReceiptModal({ txId, onClose, t, isRTL }: { txId: number; on
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="p-0 overflow-hidden w-full max-w-2xl invoice-body" dir={isRTL ? "rtl" : "ltr"}>
-        <div className="invoice-print-hide flex items-center justify-between px-5 py-3 border-b bg-muted/30">
+      <DialogContent className="p-0 overflow-hidden w-full max-w-2xl max-h-[90vh] flex flex-col invoice-body [&>button:last-child]:hidden" dir={isRTL ? "rtl" : "ltr"}>
+        <div className="invoice-print-hide flex items-center justify-between px-5 py-3 border-b bg-muted/30 shrink-0">
           <DialogTitle className="text-base font-semibold">{pt.transactionReceipt}</DialogTitle>
           <div className="flex items-center gap-2">
             {!isLoading && receipt && (
-              <Button size="sm" onClick={injectPrintStyles} style={{ backgroundColor: BRAND_BLUE, color: "white" }} className="font-semibold gap-1.5">
+              <Button size="sm" onClick={injectPrintStyles} style={{ backgroundColor: BRAND_BLUE, color: "white" }} className="min-h-[36px] font-semibold gap-1.5">
                 <Printer className="w-4 h-4" />{pt.printReceipt}
               </Button>
             )}
-            <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-muted transition-colors text-muted-foreground"><X className="w-4 h-4" /></button>
+            <button onClick={onClose} aria-label={isRTL ? "إغلاق" : "Close"} className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-muted transition-colors text-muted-foreground"><X className="w-4 h-4" /></button>
           </div>
         </div>
 
+        <div className="overflow-y-auto flex-1 bg-white text-black" style={{ fontFamily: "'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif" }}>
         {isLoading ? (
-          <div className="py-16 text-center text-muted-foreground">{pt.generatingReceipt}</div>
+          <div className="py-16 text-center text-muted-foreground bg-background">{pt.generatingReceipt}</div>
         ) : !receipt ? (
-          <div className="py-16 text-center text-destructive">{pt.failedToLoadReceipt}</div>
+          <div className="py-16 text-center text-destructive bg-background">{pt.failedToLoadReceipt}</div>
         ) : (
-          <div className="bg-white text-black" style={{ fontFamily: "'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif" }}>
+          <div>
 
             {/* DIGITAL ONLY: Blue branded header */}
             <div className="digital-only flex items-center justify-between px-8 py-5" style={{ backgroundColor: BRAND_BLUE, minHeight: "80px" }}>
@@ -170,12 +172,12 @@ function TransactionReceiptModal({ txId, onClose, t, isRTL }: { txId: number; on
                   <div className="text-xs font-bold uppercase tracking-wider mb-2 pb-1 border-b" style={{ color: BRAND_BLUE, borderColor: BRAND_YELLOW }}>{pt.billTo}</div>
                   <div className="font-bold text-base text-gray-900">{receipt.studentName}</div>
                   {receipt.parentName && <div className="text-sm text-gray-600"><span className="font-medium">{pt.parentGuardian}: </span>{receipt.parentName}</div>}
-                  {receipt.levelName && <div className="text-sm text-gray-600">Level: {receipt.levelName}</div>}
+                  {receipt.levelName && <div className="text-sm text-gray-600">{isRTL ? "المستوى:" : "Level:"} {receipt.levelName}</div>}
                 </div>
                 <div className={al}>
                   <div className="text-xs font-bold uppercase tracking-wider mb-2 pb-1 border-b" style={{ color: BRAND_BLUE, borderColor: BRAND_YELLOW }}>{pt.dateIssued}</div>
-                  <div className="font-semibold text-gray-800">{safeFmt(receipt.issuedAt, "MMMM d, yyyy")}</div>
-                  {receipt.transactionDate && <div className="text-xs text-gray-500 mt-1">{pt.transactionDate}: {safeFmt(receipt.transactionDate, "MMM d, yyyy")}</div>}
+                  <div className="font-semibold text-gray-800">{formatLocalizedDate(receipt.issuedAt, isRTL, "long")}</div>
+                  {receipt.transactionDate && <div className="text-xs text-gray-500 mt-1">{pt.transactionDate}: {formatLocalizedDate(receipt.transactionDate, isRTL)}</div>}
                 </div>
               </div>
 
@@ -237,7 +239,7 @@ function TransactionReceiptModal({ txId, onClose, t, isRTL }: { txId: number; on
               </div>
 
               {receipt.notes && (
-                <div className="text-sm text-gray-500 italic border-s-2 ps-3" style={{ borderColor: BRAND_YELLOW }}>{receipt.notes}</div>
+                <div className="text-sm text-gray-500 italic border-s-2 ps-3" style={{ borderColor: BRAND_YELLOW }}>{formatPaymentNote(receipt.notes, isRTL)}</div>
               )}
 
               {/* Footer */}
@@ -249,6 +251,18 @@ function TransactionReceiptModal({ txId, onClose, t, isRTL }: { txId: number; on
             </div>
           </div>
         )}
+        </div>
+
+        <div className="invoice-print-hide flex items-center justify-end gap-2 px-5 py-3 border-t bg-muted/20 shrink-0">
+          {!isLoading && receipt && (
+            <Button size="sm" onClick={injectPrintStyles} style={{ backgroundColor: BRAND_BLUE, color: "white" }} className="min-h-[40px] font-semibold gap-1.5">
+              <Printer className="w-4 h-4" />{pt.printReceipt}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={onClose} className="min-h-[40px]">
+            {isRTL ? "إغلاق" : "Close"}
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -261,6 +275,7 @@ function AddTransactionModal({ paymentId, amountDue, amountPaid, currentDiscount
 }) {
   const pt = t.payments;
   const { toast } = useToast();
+  const queryClient = useQueryClient();
   const { mutate: addTx, isPending } = useAddTransaction();
 
   const [form, setForm] = useState({
@@ -287,7 +302,15 @@ function AddTransactionModal({ paymentId, amountDue, amountPaid, currentDiscount
   const handleSubmit = () => {
     const amt = parseFloat(form.amount);
     if (!amt || amt <= 0) {
-      toast({ title: "Error", description: "Enter a valid amount.", variant: "destructive" });
+      toast({ title: "Error", description: "Enter a valid positive amount.", variant: "destructive" });
+      return;
+    }
+    if (form.discount !== "" && discountVal > amountDue) {
+      toast({ title: "Error", description: "Discount cannot exceed invoice amount.", variant: "destructive" });
+      return;
+    }
+    if (amt > remaining) {
+      toast({ title: "Error", description: `Amount exceeds remaining balance (${remaining}).`, variant: "destructive" });
       return;
     }
     const body: any = { amount: amt, paymentMethod: form.paymentMethod, transactionDate: form.transactionDate, notes: form.notes.trim() || undefined };
@@ -295,8 +318,19 @@ function AddTransactionModal({ paymentId, amountDue, amountPaid, currentDiscount
     addTx(
       { paymentId, data: body },
       {
-        onSuccess: () => { toast({ title: pt.paymentAdded }); onClose(); },
-        onError: () => toast({ title: "Error", description: "Failed to record payment.", variant: "destructive" }),
+        onSuccess: () => {
+          toast({ title: pt.paymentAdded });
+          queryClient.invalidateQueries({ queryKey: ["/api/payments"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/students"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/debt-summary"] });
+          onClose();
+        },
+        onError: (err: any) => toast({
+          title: "Error",
+          description: err?.message || "Failed to record payment.",
+          variant: "destructive",
+        }),
       }
     );
   };
@@ -406,8 +440,8 @@ function AddTransactionModal({ paymentId, amountDue, amountPaid, currentDiscount
 
 // ── Transaction History Row ───────────────────────────────────────────────────
 
-function TransactionRow({ tx, canManage, pt, t, onPrint, onEnrollmentReceipt }: {
-  tx: any; canManage: boolean; pt: any; t: any;
+function TransactionRow({ tx, canManage, pt, t, isRTL, onPrint, onEnrollmentReceipt }: {
+  tx: any; canManage: boolean; pt: any; t: any; isRTL: boolean;
   onPrint: (id: number) => void;
   onEnrollmentReceipt: (paymentId: number) => void;
 }) {
@@ -423,36 +457,36 @@ function TransactionRow({ tx, canManage, pt, t, onPrint, onEnrollmentReceipt }: 
   return (
     <div className="flex items-center justify-between px-4 py-2.5 hover:bg-muted/30 transition-colors text-sm">
       <div className="flex items-center gap-2.5 min-w-0">
-        <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: "#dcfce7", color: "#166534" }}>
+        <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0" style={{ backgroundColor: tx.amount < 0 ? "#fee2e2" : "#dcfce7", color: tx.amount < 0 ? "#b91c1c" : "#166534" }}>
           {METHOD_ICONS[tx.paymentMethod] ?? <Receipt className="w-3.5 h-3.5" />}
         </div>
         <div className="min-w-0">
-          <div className="font-semibold text-emerald-700">{t.currency.formatFixed(tx.amount)}</div>
-          <div className="text-xs text-muted-foreground">{methodLabel[tx.paymentMethod] ?? tx.paymentMethod} • {safeFmt(tx.transactionDate, "MMM d, yyyy")}</div>
-          {tx.notes && <div className="text-xs text-muted-foreground italic truncate">{tx.notes}</div>}
+          <div className={`font-semibold tabular-nums ${tx.amount < 0 ? "text-red-600" : "text-emerald-700"}`}>{t.currency.format(tx.amount)}</div>
+          <div className="text-xs text-muted-foreground">{methodLabel[tx.paymentMethod] ?? tx.paymentMethod} • {formatLocalizedDate(tx.transactionDate, isRTL)}</div>
+          {tx.notes && <div className="text-xs text-muted-foreground italic truncate">{formatPaymentNote(tx.notes, isRTL)}</div>}
         </div>
       </div>
       <div className="flex items-center gap-1 shrink-0 ms-3">
         {/* Transaction receipt */}
-        <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1" onClick={() => onPrint(tx.id)}
+        <Button variant="ghost" size="sm" className="min-h-[36px] px-2 text-xs gap-1" onClick={() => onPrint(tx.id)}
           title={pt.printReceipt ?? "Print Receipt"}>
-          <Printer className="w-3 h-3" />
+          <Printer className="w-3.5 h-3.5" />
         </Button>
         {/* Enrollment receipt */}
-        <Button variant="ghost" size="sm" className="h-7 px-2 text-xs gap-1.5 font-semibold"
+        <Button variant="ghost" size="sm" className="min-h-[36px] px-2 text-xs gap-1.5 font-semibold"
           style={{ color: "#1B2E8F" }}
           onClick={() => onEnrollmentReceipt(tx.paymentId)}
-          title="Print Enrollment Receipt / طباعة إيصال التسجيل"
+          title={isRTL ? "طباعة إيصال التسجيل" : "Print Enrollment Receipt"}
         >
-          <FileText className="w-3 h-3" />
-          <span className="hidden sm:inline text-xs">{pt.enrollmentReceiptBtn ?? "Enrollment"}</span>
+          <FileText className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline text-xs">{isRTL ? "التسجيل" : "Enrollment"}</span>
         </Button>
         {canManage && (
-          <Button variant="ghost" size="sm" className="h-7 px-2 text-xs text-red-500 hover:text-red-700 hover:bg-red-50"
+          <Button variant="ghost" size="sm" className="min-h-[36px] px-2 text-xs text-red-500 hover:text-red-700 hover:bg-red-50"
             disabled={isPending}
             onClick={() => deleteTx({ paymentId: tx.paymentId, txId: tx.id })}
           >
-            <Trash2 className="w-3 h-3" />
+            <Trash2 className="w-3.5 h-3.5" />
           </Button>
         )}
       </div>
@@ -464,6 +498,7 @@ function TransactionRow({ tx, canManage, pt, t, onPrint, onEnrollmentReceipt }: 
 
 function EditPaymentModal({ payment, onClose, t }: { payment: any; onClose: () => void; t: any }) {
   const pt = t.payments;
+  const { isRTL } = useLanguage();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { mutate: updatePayment, isPending } = useUpdatePayment();
@@ -479,7 +514,11 @@ function EditPaymentModal({ payment, onClose, t }: { payment: any; onClose: () =
   const handleSubmit = () => {
     const amountDue = parseFloat(form.amountDue);
     if (isNaN(amountDue) || amountDue <= 0) {
-      toast({ title: "خطأ", description: "أدخل مبلغ صحيح", variant: "destructive" });
+      toast({
+        title: isRTL ? "خطأ" : "Error",
+        description: isRTL ? "أدخل مبلغاً صحيحاً" : "Please enter a valid amount",
+        variant: "destructive",
+      });
       return;
     }
     updatePayment(
@@ -495,27 +534,35 @@ function EditPaymentModal({ payment, onClose, t }: { payment: any; onClose: () =
       },
       {
         onSuccess: () => {
-          toast({ title: "تم الحفظ", description: "تم تعديل بيانات الدفعة بنجاح" });
+          toast({
+            title: isRTL ? "تم الحفظ" : "Saved",
+            description: isRTL ? "تم تعديل بيانات الدفعة بنجاح" : "Payment updated successfully",
+          });
           queryClient.invalidateQueries({ queryKey: ["/api/payments"] });
           queryClient.invalidateQueries({ queryKey: ["/api/dashboard"] });
           queryClient.invalidateQueries({ queryKey: ["/api/students"] });
           onClose();
         },
-        onError: () => toast({ title: "خطأ", description: "فشل تعديل الدفعة", variant: "destructive" }),
+        onError: () =>
+          toast({
+            title: isRTL ? "خطأ" : "Error",
+            description: isRTL ? "فشل تعديل الدفعة" : "Failed to update payment",
+            variant: "destructive",
+          }),
       }
     );
   };
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-md max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Pencil className="w-4 h-4" style={{ color: BRAND_BLUE }} />
-            تعديل الدفعة
+            {isRTL ? "تعديل الدفعة" : "Edit Payment"}
           </DialogTitle>
         </DialogHeader>
-        <div className="space-y-4 py-1">
+        <div className="space-y-4 py-1 overflow-y-auto flex-1">
           <div className="space-y-1.5">
             <label className="text-sm font-medium">{pt.originalPrice}</label>
             <Input
@@ -527,7 +574,7 @@ function EditPaymentModal({ payment, onClose, t }: { payment: any; onClose: () =
             />
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">المبلغ المدفوع</label>
+            <label className="text-sm font-medium">{pt.paid ?? (isRTL ? "المبلغ المدفوع" : "Amount Paid")}</label>
             <Input
               type="number"
               min="0"
@@ -565,14 +612,14 @@ function EditPaymentModal({ payment, onClose, t }: { payment: any; onClose: () =
         </div>
         <DialogFooter>
           <DialogClose asChild>
-            <Button variant="outline">إلغاء</Button>
+            <Button variant="outline">{isRTL ? "إلغاء" : "Cancel"}</Button>
           </DialogClose>
           <Button
             disabled={isPending}
             onClick={handleSubmit}
             style={{ backgroundColor: BRAND_BLUE, color: "white" }}
           >
-            {isPending ? "جاري الحفظ..." : "حفظ التعديلات"}
+            {isPending ? (isRTL ? "جاري الحفظ..." : "Saving...") : (isRTL ? "حفظ التعديلات" : "Save Changes")}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -582,8 +629,8 @@ function EditPaymentModal({ payment, onClose, t }: { payment: any; onClose: () =
 
 // ── Payment Card ──────────────────────────────────────────────────────────────
 
-function PaymentCard({ payment, t, isRTL, canManage, onShowFullInvoice }: {
-  payment: any; t: any; isRTL: boolean; canManage: boolean; onShowFullInvoice: (id: number) => void;
+function PaymentCard({ payment, t, isRTL, canCollect, canManage, onShowFullInvoice }: {
+  payment: any; t: any; isRTL: boolean; canCollect: boolean; canManage: boolean; onShowFullInvoice: (id: number) => void;
 }) {
   const pt = t.payments;
   const { language } = useLanguage();
@@ -601,101 +648,104 @@ function PaymentCard({ payment, t, isRTL, canManage, onShowFullInvoice }: {
   const netTotal = Math.max(0, payment.amountDue - discount);
   const remaining = Math.max(0, netTotal - payment.amountPaid);
   const paidPct = Math.min(100, netTotal > 0 ? (payment.amountPaid / netTotal) * 100 : 0);
+  const formattedNote = formatPaymentNote(payment.notes, isRTL);
 
   return (
     <>
       <Card className="overflow-hidden transition-all hover:border-primary/20">
         {/* Main card row */}
         <div className="flex flex-col md:flex-row">
-          {/* Left: student info */}
-          <div className="p-5 flex-1 flex flex-col justify-center border-b md:border-b-0 md:border-e">
-            <div className="flex justify-between items-start mb-1">
+          {/* Student info */}
+          <div className="p-4 sm:p-5 flex-1 flex flex-col justify-center border-b md:border-b-0 md:border-e">
+            <div className="flex justify-between items-start gap-2 mb-1">
               <h3 className="font-semibold text-lg leading-tight">{payment.studentName}</h3>
-              <Badge variant="outline" className={getStatusColor(payment.status)}>
+              <Badge variant="outline" className={`${getStatusColor(payment.status)} shrink-0`}>
                 {t.status[payment.status as keyof typeof t.status] || payment.status}
               </Badge>
             </div>
             <div className="text-sm text-muted-foreground">
-              {payment.levelName || pt.noLevel} • {pt.dueDate} {safeFmt(payment.dueDate, "MMM d, yyyy")}
+              {payment.levelName || pt.noLevel} • {pt.dueDate}: {formatLocalizedDate(payment.dueDate, isRTL)}
             </div>
-            {payment.notes && <div className="text-xs bg-muted/50 p-2 rounded mt-2 text-muted-foreground">{payment.notes}</div>}
+            {formattedNote && <div className="text-xs bg-muted/50 p-2 rounded mt-2 text-muted-foreground">{formattedNote}</div>}
 
-            {/* Progress bar */}
+            {/* Progress bar — anchored to logical start (right in RTL, left in LTR) */}
             <div className="mt-3">
-              <div className="h-1.5 bg-muted rounded-full overflow-hidden">
+              <div className="h-2 bg-muted rounded-full overflow-hidden flex">
                 <div className="h-full rounded-full transition-all" style={{ width: `${paidPct}%`, backgroundColor: paidPct >= 100 ? "#22c55e" : BRAND_BLUE }} />
               </div>
-              <div className="text-xs text-muted-foreground mt-0.5">{Math.round(paidPct)}% {pt.amountPaid.toLowerCase()}</div>
+              <div className="text-xs text-muted-foreground mt-1 tabular-nums">{Math.round(paidPct)}% {pt.amountPaid.toLowerCase()}</div>
             </div>
           </div>
 
-          {/* Right: amounts + actions */}
-          <div className="p-5 md:w-[260px] flex flex-col justify-between bg-muted/10 shrink-0">
-            <div className="space-y-1.5 mb-3">
-              <div className="flex justify-between text-sm">
+          {/* Amounts + actions */}
+          <div className="p-4 sm:p-5 md:w-[280px] flex flex-col justify-between bg-muted/10 shrink-0">
+            <div className="space-y-2 mb-4">
+              <div className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-muted-foreground">{pt.originalPrice}</span>
-                <span className="font-semibold">{t.currency.format(payment.amountDue)}</span>
+                <span className="font-semibold tabular-nums">{t.currency.format(payment.amountDue)}</span>
               </div>
               {discount > 0 && (
-                <div className="flex justify-between text-sm" style={{ color: "#dc2626" }}>
+                <div className="flex items-center justify-between gap-3 text-sm" style={{ color: "#dc2626" }}>
                   <span>↓ {pt.discount}</span>
-                  <span className="font-semibold">− {t.currency.format(discount)}</span>
+                  <span className="font-semibold tabular-nums">− {t.currency.format(discount)}</span>
                 </div>
               )}
               {discount > 0 && (
-                <div className="flex justify-between text-sm font-semibold" style={{ color: BRAND_BLUE }}>
+                <div className="flex items-center justify-between gap-3 text-sm font-semibold" style={{ color: BRAND_BLUE }}>
                   <span>{pt.netTotal}</span>
-                  <span>{t.currency.format(netTotal)}</span>
+                  <span className="tabular-nums">{t.currency.format(netTotal)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-sm">
+              <div className="flex items-center justify-between gap-3 text-sm">
                 <span className="text-muted-foreground">{pt.amountPaid}</span>
-                <span className="font-semibold text-emerald-600">{t.currency.format(payment.amountPaid)}</span>
+                <span className="font-semibold text-emerald-600 tabular-nums">{t.currency.format(payment.amountPaid)}</span>
               </div>
-              <div className="flex justify-between text-sm pt-1.5 border-t font-bold" style={{ color: remaining > 0 ? "#dc2626" : "#16a34a" }}>
+              <div className="flex items-center justify-between gap-3 text-sm pt-2 border-t font-bold" style={{ color: remaining > 0 ? "#dc2626" : "#16a34a" }}>
                 <span>{pt.remainingBalance}</span>
-                <span>{t.currency.format(remaining)}</span>
+                <span className="tabular-nums">{t.currency.format(remaining)}</span>
               </div>
             </div>
 
             <div className="flex flex-col gap-2">
-              {canManage && (
+              {canCollect && (
                 <div className="flex gap-2">
                   <Button
                     size="sm"
-                    className="flex-1 gap-1.5 text-xs font-semibold"
+                    className="flex-1 min-h-[44px] md:min-h-[36px] gap-1.5 text-xs font-semibold"
                     style={{ backgroundColor: BRAND_BLUE, color: "white" }}
                     onClick={() => setShowAddTx(true)}
                   >
                     <Plus className="w-3.5 h-3.5" />
                     {pt.addPayment}
                   </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="gap-1 text-xs"
-                    title="تعديل الدفعة"
-                    onClick={() => setShowEditPayment(true)}
-                  >
-                    <Pencil className="w-3.5 h-3.5" />
-                  </Button>
+                  {canManage && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="min-h-[44px] min-w-[44px] md:min-h-[36px] md:min-w-[36px] gap-1 text-xs"
+                      title={isAr ? "تعديل الدفعة" : "Edit payment"}
+                      onClick={() => setShowEditPayment(true)}
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </Button>
+                  )}
                 </div>
               )}
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" className="flex-1 text-xs gap-1" onClick={() => onShowFullInvoice(payment.id)}>
-                  <FileText className="w-3 h-3" />
+                <Button variant="outline" size="sm" className="flex-1 min-h-[44px] md:min-h-[36px] text-xs gap-1" onClick={() => onShowFullInvoice(payment.id)}>
+                  <FileText className="w-3.5 h-3.5" />
                   {pt.invoiceLabel.split(" / ")[0]}
                 </Button>
-                <Button variant="ghost" size="sm" className="flex-1 text-xs gap-1" onClick={() => setExpanded(e => !e)}>
+                <Button variant="ghost" size="sm" className="flex-1 min-h-[44px] md:min-h-[36px] text-xs gap-1" onClick={() => setExpanded(e => !e)}>
                   {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                   {pt.transactionHistory}
                 </Button>
               </div>
-              {/* Enrollment Receipt button — visible on every payment card */}
+              {/* Enrollment Receipt button */}
               <Button
                 variant="outline"
                 size="sm"
-                className="w-full text-xs gap-1.5 font-semibold border-dashed"
+                className="w-full min-h-[44px] md:min-h-[36px] text-xs gap-1.5 font-semibold border-dashed"
                 style={{ color: BRAND_BLUE, borderColor: BRAND_BLUE + "50" }}
                 onClick={() => setEnrollmentReceiptPaymentId(payment.id)}
               >
@@ -711,7 +761,7 @@ function PaymentCard({ payment, t, isRTL, canManage, onShowFullInvoice }: {
           <div className="border-t">
             <div className="px-4 py-2 flex items-center justify-between" style={{ backgroundColor: "#f8fafc" }}>
               <span className="text-xs font-bold uppercase tracking-wide" style={{ color: BRAND_BLUE }}>{pt.transactionHistory}</span>
-              <span className="text-xs text-muted-foreground">{transactions.length} {t.nav?.groups ?? "entries"}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">{transactions.length} {isAr ? "معاملات" : "entries"}</span>
             </div>
             {txLoading ? (
               <div className="py-4 text-center text-xs text-muted-foreground">{pt.loadingPayments}</div>
@@ -721,7 +771,7 @@ function PaymentCard({ payment, t, isRTL, canManage, onShowFullInvoice }: {
               <div className="divide-y">
                 {transactions.map((tx: any) => (
                   <TransactionRow
-                    key={tx.id} tx={tx} canManage={canManage} pt={pt} t={t}
+                    key={tx.id} tx={tx} canManage={canManage} pt={pt} t={t} isRTL={isRTL}
                     onPrint={setReceiptTxId}
                     onEnrollmentReceipt={setEnrollmentReceiptPaymentId}
                   />
@@ -735,12 +785,12 @@ function PaymentCard({ payment, t, isRTL, canManage, onShowFullInvoice }: {
         {canManage && (
           <div className="border-t">
             <button
-              className="w-full px-4 py-2 flex items-center justify-between text-xs hover:bg-muted/30 transition-colors"
+              className="w-full min-h-[44px] md:min-h-0 px-4 py-2.5 flex items-center justify-between text-xs hover:bg-muted/30 transition-colors"
               onClick={() => setShowEditsHistory(v => !v)}
             >
               <span className="flex items-center gap-1.5 font-semibold" style={{ color: BRAND_BLUE }}>
                 <History className="w-3.5 h-3.5" />
-                سجل التعديلات
+                {isAr ? "سجل التعديلات" : "Edit History"}
               </span>
               {showEditsHistory ? <ChevronUp className="w-3.5 h-3.5 text-muted-foreground" /> : <ChevronDown className="w-3.5 h-3.5 text-muted-foreground" />}
             </button>
@@ -831,30 +881,31 @@ function InvoiceModal({ paymentId, onClose, t, isRTL }: { paymentId: number; onC
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="p-0 overflow-hidden w-full max-w-3xl invoice-body" dir={isRTL ? "rtl" : "ltr"}>
+      <DialogContent className="p-0 overflow-hidden w-full max-w-3xl max-h-[90vh] flex flex-col invoice-body [&>button:last-child]:hidden" dir={isRTL ? "rtl" : "ltr"}>
 
-        {/* Toolbar — hidden when printing */}
-        <div className="invoice-print-hide flex items-center justify-between px-5 py-3 border-b bg-muted/30">
+        {/* Fixed Toolbar — hidden when printing */}
+        <div className="invoice-print-hide flex items-center justify-between px-5 py-3 border-b bg-muted/30 shrink-0">
           <DialogTitle className="text-base font-semibold">{pt.paymentReceipt}</DialogTitle>
           <div className="flex items-center gap-2">
             {!isLoading && receipt && (
-              <Button size="sm" onClick={injectPrintStyles} style={{ backgroundColor: BRAND_BLUE, color: "white" }} className="font-semibold gap-1.5">
+              <Button size="sm" onClick={injectPrintStyles} style={{ backgroundColor: BRAND_BLUE, color: "white" }} className="min-h-[36px] font-semibold gap-1.5">
                 <Printer className="w-4 h-4" />{pt.printReceipt}
               </Button>
             )}
-            <button onClick={onClose} className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-muted transition-colors text-muted-foreground"><X className="w-4 h-4" /></button>
+            <button onClick={onClose} aria-label={isRTL ? "إغلاق" : "Close"} className="w-9 h-9 rounded-full flex items-center justify-center hover:bg-muted transition-colors text-muted-foreground"><X className="w-4 h-4" /></button>
           </div>
         </div>
 
+        <div className="overflow-y-auto flex-1 bg-white text-black" style={{ fontFamily: "'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif" }}>
         {isLoading ? (
-          <div className="py-16 text-center text-muted-foreground">{pt.generatingReceipt}</div>
+          <div className="py-16 text-center text-muted-foreground bg-background">{pt.generatingReceipt}</div>
         ) : !receipt ? (
-          <div className="py-16 text-center text-destructive">{pt.failedToLoadReceipt}</div>
+          <div className="py-16 text-center text-destructive bg-background">{pt.failedToLoadReceipt}</div>
         ) : (
-          <div className="bg-white text-black" style={{ fontFamily: "'Cairo', 'Segoe UI', Tahoma, Arial, sans-serif" }}>
+          <div>
 
             {/* ── DIGITAL ONLY: Branded blue header ── */}
-            <div className="digital-only flex items-center justify-between px-8 py-5" style={{ backgroundColor: BRAND_BLUE, minHeight: "88px" }}>
+            <div className="digital-only flex items-center justify-between px-6 sm:px-8 py-5" style={{ backgroundColor: BRAND_BLUE, minHeight: "88px" }}>
               <div>
                 <div className="text-white font-bold text-lg leading-tight">{pt.institutionName}</div>
                 <div className="text-sm mt-0.5" style={{ color: BRAND_YELLOW }}>{pt.institutionTagline}</div>
@@ -874,33 +925,33 @@ function InvoiceModal({ paymentId, onClose, t, isRTL }: { paymentId: number; onC
             </div>
 
             {/* Invoice label / number row */}
-            <div className="px-8 py-3 flex items-center justify-between" style={{ backgroundColor: "#f8fafc", borderBottom: "2px solid #e2e8f0" }}>
+            <div className="px-6 sm:px-8 py-3 flex items-center justify-between gap-2" style={{ backgroundColor: "#f8fafc", borderBottom: "2px solid #e2e8f0" }}>
               <span className="text-xs font-bold uppercase tracking-widest" style={{ color: BRAND_BLUE }}>{pt.invoiceLabel}</span>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 sm:gap-3">
                 <span className="text-xs text-gray-500 font-medium">{pt.receiptNumber}</span>
-                <span className="text-sm font-bold px-3 py-1 rounded-full" style={{ backgroundColor: BRAND_BLUE, color: "white" }}>{receipt.receiptNumber}</span>
+                <span className="text-sm font-bold px-3 py-1 rounded-full tabular-nums" style={{ backgroundColor: BRAND_BLUE, color: "white" }}>{receipt.receiptNumber}</span>
               </div>
             </div>
 
-            <div className="px-8 py-6 space-y-6">
+            <div className="px-6 sm:px-8 py-6 space-y-6">
 
               {/* Bill To / Date / Status */}
-              <div className="grid grid-cols-2 gap-8">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 sm:gap-8">
                 <div>
                   <div className="text-xs font-bold uppercase tracking-wider mb-2 pb-1 border-b" style={{ color: BRAND_BLUE, borderColor: BRAND_YELLOW }}>{pt.billTo}</div>
                   <div className="font-bold text-lg text-gray-900">{receipt.studentName}</div>
                   {(receipt as any).parentName && <div className="text-sm text-gray-600 mt-0.5"><span className="font-medium">{pt.parentGuardian}: </span>{(receipt as any).parentName}</div>}
-                  {receipt.levelName && <div className="text-sm text-gray-600 mt-0.5">Level / المستوى: <span className="font-medium">{receipt.levelName}</span></div>}
+                  {receipt.levelName && <div className="text-sm text-gray-600 mt-0.5">{isRTL ? "المستوى:" : "Level:"} <span className="font-medium">{receipt.levelName}</span></div>}
                 </div>
                 <div className={al}>
                   <div className="text-xs font-bold uppercase tracking-wider mb-2 pb-1 border-b" style={{ color: BRAND_BLUE, borderColor: BRAND_YELLOW }}>{pt.dateIssued}</div>
-                  <div className="font-semibold text-gray-800">{safeFmt(receipt.issuedAt, "MMMM d, yyyy")}</div>
+                  <div className="font-semibold text-gray-800">{formatLocalizedDate(receipt.issuedAt, isRTL, "long")}</div>
                   <div className="mt-2">
                     <span className="inline-block text-xs font-bold px-3 py-1 rounded-full" style={statusStyle(receipt.status)}>
                       {t.status[receipt.status as keyof typeof t.status] || receipt.status}
                     </span>
                   </div>
-                  {receipt.dueDate && <div className="text-xs text-gray-500 mt-2">{pt.dueDate}: {safeFmt(receipt.dueDate, "MMM d, yyyy")}</div>}
+                  {receipt.dueDate && <div className="text-xs text-gray-500 mt-2">{pt.dueDate}: {formatLocalizedDate(receipt.dueDate, isRTL)}</div>}
                 </div>
               </div>
 
@@ -912,57 +963,57 @@ function InvoiceModal({ paymentId, onClose, t, isRTL }: { paymentId: number; onC
                   <span className={al}>{pt.amount}</span>
                 </div>
                 {/* Service row */}
-                <div className="grid grid-cols-2 px-5 py-4 border-b border-gray-100 bg-white">
+                <div className="grid grid-cols-2 px-5 py-4 border-b border-gray-100 bg-white gap-2">
                   <div>
                     <div className="font-semibold text-gray-900">{receipt.levelName ? `${receipt.levelName} — ${pt.enrollmentFee}` : pt.enrollmentFee}</div>
-                    {receipt.notes && <div className="text-xs text-gray-400 mt-0.5 italic">{receipt.notes}</div>}
+                    {receipt.notes && <div className="text-xs text-gray-500 mt-1">{formatPaymentNote(receipt.notes, isRTL)}</div>}
                   </div>
-                  <div className={`font-semibold text-gray-900 ${al}`}>{t.currency.formatFixed(receipt.amountDue)}</div>
+                  <div className={`font-semibold text-gray-900 tabular-nums ${al}`}>{t.currency.format(receipt.amountDue)}</div>
                 </div>
 
                 {/* Calculation sequence */}
                 <div className="bg-gray-50 divide-y divide-gray-100">
                   {/* Original price */}
                   <div className="grid grid-cols-2 px-5 py-2.5 text-sm">
-                    <span className="text-gray-600 font-medium">{pt.originalPrice} / المبلغ الأصلي</span>
-                    <span className={al}>{t.currency.formatFixed(receipt.amountDue)}</span>
+                    <span className="text-gray-600 font-medium">{pt.originalPrice}</span>
+                    <span className={`tabular-nums ${al}`}>{t.currency.format(receipt.amountDue)}</span>
                   </div>
 
                   {/* Discount (only if > 0) */}
                   {discount > 0 && (
                     <div className="grid grid-cols-2 px-5 py-2.5 text-sm font-semibold" style={{ color: "#dc2626" }}>
-                      <span>↓ {pt.discount} / التخفيض</span>
-                      <span className={al}>− {t.currency.formatFixed(discount)}</span>
+                      <span>↓ {pt.discount}</span>
+                      <span className={`tabular-nums ${al}`}>− {t.currency.format(discount)}</span>
                     </div>
                   )}
 
                   {/* Net total (only if discount > 0) */}
                   {discount > 0 && (
                     <div className="grid grid-cols-2 px-5 py-2.5 text-sm font-bold" style={{ color: BRAND_BLUE, borderTop: `2px solid ${BRAND_YELLOW}` }}>
-                      <span>{pt.netTotal} / الإجمالي الصافي</span>
-                      <span className={al}>{t.currency.formatFixed(netTotal)}</span>
+                      <span>{pt.netTotal}</span>
+                      <span className={`tabular-nums ${al}`}>{t.currency.format(netTotal)}</span>
                     </div>
                   )}
 
                   {/* Amount paid */}
                   <div className="grid grid-cols-2 px-5 py-2.5 text-sm text-emerald-700 font-medium">
-                    <span>{pt.amountPaid} / المبلغ المدفوع</span>
-                    <span className={al}>− {t.currency.formatFixed(receipt.amountPaid)}</span>
+                    <span>{pt.amountPaid}</span>
+                    <span className={`tabular-nums ${al}`}>− {t.currency.format(receipt.amountPaid)}</span>
                   </div>
 
                   {/* Remaining balance */}
                   <div className="grid grid-cols-2 px-5 py-3 font-black text-base" style={{ color: receipt.balance > 0 ? "#dc2626" : "#16a34a" }}>
-                    <span>{pt.remainingBalance} / الرصيد المتبقي</span>
-                    <span className={al}>{t.currency.formatFixed(receipt.balance)}</span>
+                    <span>{pt.remainingBalance}</span>
+                    <span className={`tabular-nums ${al}`}>{t.currency.format(receipt.balance)}</span>
                   </div>
                 </div>
               </div>
 
               {/* Payment method + Signature section */}
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="rounded-lg p-4 border border-gray-200">
                   <div className="text-xs font-bold uppercase tracking-wider mb-3" style={{ color: BRAND_BLUE }}>
-                    {pt.paymentMethodTitle} / طريقة الدفع
+                    {pt.paymentMethodTitle}
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {[
@@ -980,7 +1031,6 @@ function InvoiceModal({ paymentId, onClose, t, isRTL }: { paymentId: number; onC
                   <div className="text-xs font-bold uppercase tracking-wider mb-2" style={{ color: BRAND_BLUE }}>
                     {pt.authorizedSignature}
                   </div>
-                  <div className="text-xs text-gray-400 mb-2">ختم وتوقيع الإدارة</div>
                   <div className="flex-1 border-b-2 border-dashed border-gray-300 min-h-[36px]" />
                 </div>
               </div>
@@ -997,6 +1047,19 @@ function InvoiceModal({ paymentId, onClose, t, isRTL }: { paymentId: number; onC
             </div>
           </div>
         )}
+        </div>
+
+        {/* Sticky bottom toolbar */}
+        <div className="invoice-print-hide flex items-center justify-end gap-2 px-5 py-3 border-t bg-muted/20 shrink-0">
+          {!isLoading && receipt && (
+            <Button size="sm" onClick={injectPrintStyles} style={{ backgroundColor: BRAND_BLUE, color: "white" }} className="min-h-[40px] font-semibold gap-1.5">
+              <Printer className="w-4 h-4" />{pt.printReceipt}
+            </Button>
+          )}
+          <Button variant="outline" size="sm" onClick={onClose} className="min-h-[40px]">
+            {isRTL ? "إغلاق" : "Close"}
+          </Button>
+        </div>
       </DialogContent>
     </Dialog>
   );
@@ -1202,25 +1265,28 @@ function DebtDashboardTab({ t, isRTL }: { t: any; isRTL: boolean }) {
                   <div className="px-3 py-3 text-center w-10 shrink-0">
                     <span className="text-sm font-bold text-muted-foreground">#{i + 1}</span>
                   </div>
-                  <div className="border-l flex-1 px-4 py-3">
+                  <div className="border-s flex-1 px-4 py-3">
                     <div className="flex items-center justify-between gap-3">
                       <div className="min-w-0">
                         <div className="font-semibold text-sm truncate">{s.studentName}</div>
                         <div className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
                           {s.levelName && <span>{s.levelName} •</span>}
-                          <span>{pt.debtSince} {safeFmt(s.oldestDueDate, "MMM d, yyyy")}</span>
+                          <span>{pt.debtSince} {formatLocalizedDate(s.oldestDueDate, isRTL)}</span>
                         </div>
                       </div>
                       <div className="shrink-0 text-end">
-                        <div className="font-black text-base" style={{ color: "#dc2626" }}>{t.currency.formatFixed(s.balance)}</div>
-                        <div className="text-xs text-muted-foreground">
-                          {t.currency.formatFixed(s.amountPaid)} / {t.currency.formatFixed(s.amountDue)}
+                        <div className="font-black text-base tabular-nums" style={{ color: "#dc2626" }}>{t.currency.format(s.balance)}</div>
+                        <div className="text-xs text-muted-foreground tabular-nums">
+                          {t.currency.format(s.amountPaid)} / {t.currency.format(s.amountDue)}
                         </div>
                       </div>
                     </div>
                     {/* Mini progress bar */}
-                    <div className="mt-2 h-1 bg-muted rounded-full overflow-hidden">
-                      <div className="h-full rounded-full bg-amber-400" style={{ width: `${Math.min(100, (s.amountPaid / s.amountDue) * 100)}%` }} />
+                    <div className="mt-2 h-1.5 bg-muted rounded-full overflow-hidden flex">
+                      <div
+                        className="h-full rounded-full bg-amber-400"
+                        style={{ width: `${s.amountDue > 0 ? Math.min(100, (s.amountPaid / s.amountDue) * 100) : 0}%` }}
+                      />
                     </div>
                   </div>
                 </div>
@@ -1245,6 +1311,7 @@ export default function PaymentsList() {
   const pt = t.payments;
   const { data: currentUser } = useGetMe();
   const canManage = ["admin", "accountant"].includes(currentUser?.role ?? "");
+  const canCollect = ["admin", "accountant", "branch_manager", "receptionist"].includes(currentUser?.role ?? "");
   const isParentUser = currentUser?.role === "parent";
 
   const { data: payments = [], isLoading } = useListPayments({
@@ -1259,10 +1326,11 @@ export default function PaymentsList() {
     return true;
   });
 
-  // Stats for header (discount-aware)
-  const totalDue = payments.reduce((s, p) => s + Math.max(0, p.amountDue - ((p as any).discount ?? 0)), 0);
-  const totalPaid = payments.reduce((s, p) => s + p.amountPaid, 0);
-  const totalRemaining = Math.max(0, totalDue - totalPaid);
+  // Stats for header (discount-aware, exclude cancelled/refunded from due)
+  const activePayments = payments.filter((p) => p.status !== "cancelled" && p.status !== "refunded");
+  const totalDue = activePayments.reduce((s, p) => s + Math.max(0, p.amountDue - ((p as any).discount ?? 0)), 0);
+  const totalPaid = activePayments.reduce((s, p) => s + p.amountPaid, 0);
+  const totalRemaining = activePayments.reduce((s, p) => s + Math.max(0, Math.max(0, p.amountDue - ((p as any).discount ?? 0)) - p.amountPaid), 0);
 
   return (
     <div className="space-y-6">
@@ -1274,22 +1342,22 @@ export default function PaymentsList() {
 
       {/* Quick stats (invoices overview) */}
       {payments.length > 0 && !isParentUser && (
-        <div className="grid grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
           <Card>
             <CardContent className="p-4 text-center">
-              <div className="text-xl font-bold" style={{ color: BRAND_BLUE }}>{t.currency.formatFixed(totalDue)}</div>
+              <div className="text-xl font-bold tabular-nums" style={{ color: BRAND_BLUE }}>{t.currency.format(totalDue)}</div>
               <div className="text-xs text-muted-foreground mt-1">{pt.netTotal}</div>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4 text-center">
-              <div className="text-xl font-bold text-emerald-600">{t.currency.formatFixed(totalPaid)}</div>
+              <div className="text-xl font-bold text-emerald-600 tabular-nums">{t.currency.format(totalPaid)}</div>
               <div className="text-xs text-muted-foreground mt-1">{pt.amountPaid}</div>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="p-4 text-center">
-              <div className="text-xl font-bold" style={{ color: totalRemaining > 0 ? "#dc2626" : "#16a34a" }}>{t.currency.formatFixed(totalRemaining)}</div>
+              <div className="text-xl font-bold tabular-nums" style={{ color: totalRemaining > 0 ? "#dc2626" : "#16a34a" }}>{t.currency.format(totalRemaining)}</div>
               <div className="text-xs text-muted-foreground mt-1">{pt.remainingBalance}</div>
             </CardContent>
           </Card>
@@ -1298,21 +1366,21 @@ export default function PaymentsList() {
 
       {/* Main tabs */}
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className={`grid w-full ${isParentUser ? "grid-cols-1" : "grid-cols-3"}`}>
-          <TabsTrigger value="invoices" className="gap-1.5">
-            <FileText className="w-3.5 h-3.5" />
-            {pt.tabInvoices}
+        <TabsList className={`grid w-full h-auto ${isParentUser ? "grid-cols-1" : "grid-cols-3"}`}>
+          <TabsTrigger value="invoices" className="min-h-[44px] py-2 gap-1.5 text-xs sm:text-sm">
+            <FileText className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">{pt.tabInvoices}</span>
           </TabsTrigger>
           {!isParentUser && (
-            <TabsTrigger value="expenses" className="gap-1.5">
-              <TrendingDown className="w-3.5 h-3.5" />
-              {pt.tabExpenses}
+            <TabsTrigger value="expenses" className="min-h-[44px] py-2 gap-1.5 text-xs sm:text-sm">
+              <TrendingDown className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{pt.tabExpenses}</span>
             </TabsTrigger>
           )}
           {!isParentUser && (
-            <TabsTrigger value="debt" className="gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5" />
-              {pt.tabDebt}
+            <TabsTrigger value="debt" className="min-h-[44px] py-2 gap-1.5 text-xs sm:text-sm">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{pt.tabDebt}</span>
             </TabsTrigger>
           )}
         </TabsList>
@@ -1323,10 +1391,10 @@ export default function PaymentsList() {
           <div className="flex flex-col sm:flex-row gap-3">
             <div className="relative flex-1">
               <Search className="absolute start-3 top-3 h-4 w-4 text-muted-foreground" />
-              <Input placeholder={pt.searchPlaceholder} className="ps-9" value={search} onChange={(e) => setSearch(e.target.value)} />
+              <Input placeholder={pt.searchPlaceholder} className="ps-9 min-h-[44px] sm:min-h-0" value={search} onChange={(e) => setSearch(e.target.value)} />
             </div>
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-full sm:w-[200px]">
+              <SelectTrigger className="w-full sm:w-[200px] min-h-[44px] sm:min-h-0">
                 <SelectValue placeholder={pt.filterByStatus} />
               </SelectTrigger>
               <SelectContent>
@@ -1351,6 +1419,7 @@ export default function PaymentsList() {
                   payment={payment}
                   t={t}
                   isRTL={isRTL}
+                  canCollect={canCollect}
                   canManage={canManage}
                   onShowFullInvoice={setInvoicePaymentId}
                 />

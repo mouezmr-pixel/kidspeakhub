@@ -23,7 +23,7 @@ import {
   pgTable,
   text as _pgText,
   integer as _pgInteger,
-  real as _pgReal,
+  doublePrecision as _pgDoublePrecision,
   serial as _pgSerial,
   timestamp as _pgTimestamp,
   boolean as _pgBoolean,
@@ -32,14 +32,24 @@ import {
   index as _pgIndex,
 } from "drizzle-orm/pg-core";
 
-const isPg = (process.env.DATABASE_PROVIDER ?? "sqlite") === "postgresql";
+const _rawProvider = process.env.DATABASE_PROVIDER?.trim();
+const _dbUrl = process.env.DATABASE_URL?.trim();
+const _isUnitTest =
+  process.env.VITEST === "true" ||
+  process.env.NODE_ENV === "test";
+const isPg =
+  (_rawProvider ||
+    (!_isUnitTest &&
+    (_dbUrl?.startsWith("postgres://") || _dbUrl?.startsWith("postgresql://"))
+      ? "postgresql"
+      : "sqlite")) === "postgresql";
 
 // ── Type templates ─────────────────────────────────────────────────────────────
 // Created with "wide" (string) name types so helper functions can pass any name.
 // These instances are ONLY used to derive TypeScript return types; they are
 // never inserted into any table definition.
 const _idT = _sqInteger("" as string).primaryKey({ autoIncrement: true });
-const _tsT = _sqInteger("" as string, { mode: "timestamp" as const });
+const _tsT = _sqInteger("" as string, { mode: "timestamp_ms" as const });
 const _boolT = _sqInteger("" as string, { mode: "boolean" as const });
 // JSON text template — mode: "json" changes the return type to SQLiteTextJsonBuilderInitial
 const _jsonT = _sqText("" as string, { mode: "json" } as const);
@@ -58,8 +68,8 @@ export const text = (isPg ? _pgText : _sqText) as unknown as typeof _sqText;
 /** integer column — use for plain integer FK / score / count columns */
 export const integer = (isPg ? _pgInteger : _sqInteger) as unknown as typeof _sqInteger;
 
-/** real (float) column */
-export const real = (isPg ? _pgReal : _sqReal) as unknown as typeof _sqReal;
+/** double-precision float column (PG double precision / SQLite real) */
+export const real = (isPg ? _pgDoublePrecision : _sqReal) as unknown as typeof _sqReal;
 
 /** Composite primary key builder for junction tables */
 export const primaryKey = (isPg ? _pgPrimaryKey : _sqPrimaryKey) as unknown as typeof _sqPrimaryKey;
@@ -82,13 +92,13 @@ export function id(name = "id"): typeof _idT {
 /**
  * Timestamp column.
  * PG     → timestamp with time zone (JS Date)
- * SQLite → integer in "timestamp" mode (Unix ms, JS Date)
+ * SQLite → integer in "timestamp_ms" mode (Unix ms, JS Date)
  *
  * Supports .notNull() / .defaultNow() / .default(value).
  */
 export function timestamp(name: string): typeof _tsT {
   if (isPg) return _pgTimestamp(name, { withTimezone: true }) as unknown as typeof _tsT;
-  return _sqInteger(name, { mode: "timestamp" }) as unknown as typeof _tsT;
+  return _sqInteger(name, { mode: "timestamp_ms" }) as unknown as typeof _tsT;
 }
 
 /**

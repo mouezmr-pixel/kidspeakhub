@@ -34,6 +34,7 @@ export const UserRole = {
   designer: "designer",
   marketer: "marketer",
   branch_manager: "branch_manager",
+  receptionist: "receptionist",
 } as const;
 
 export type UserStatus = (typeof UserStatus)[keyof typeof UserStatus];
@@ -68,6 +69,11 @@ export const CreateUserBodyRole = {
   parent: "parent",
   psychologist: "psychologist",
   accountant: "accountant",
+  photographer: "photographer",
+  designer: "designer",
+  marketer: "marketer",
+  branch_manager: "branch_manager",
+  receptionist: "receptionist",
 } as const;
 
 export type CreateUserBodyStatus =
@@ -84,7 +90,18 @@ export interface CreateUserBody {
   password: string;
   role: CreateUserBodyRole;
   phone?: string | null;
+  phone2?: string | null;
   profilePicture?: string | null;
+  bio?: string | null;
+  specialization?: string | null;
+  paymentType?: "per_session" | "monthly" | null;
+  payPerSession?: number | null;
+  monthlySalary?: number | null;
+  ccpNumber?: string | null;
+  ccpKey?: string | null;
+  rip?: string | null;
+  branchId?: number | null;
+  customRoleId?: number | null;
   status?: CreateUserBodyStatus;
   /** For parent role: student IDs to link */
   studentIds?: number[];
@@ -99,6 +116,11 @@ export const UpdateUserBodyRole = {
   parent: "parent",
   psychologist: "psychologist",
   accountant: "accountant",
+  photographer: "photographer",
+  designer: "designer",
+  marketer: "marketer",
+  branch_manager: "branch_manager",
+  receptionist: "receptionist",
 } as const;
 
 export type UpdateUserBodyStatus =
@@ -115,7 +137,18 @@ export interface UpdateUserBody {
   role?: UpdateUserBodyRole;
   password?: string;
   phone?: string | null;
+  phone2?: string | null;
   profilePicture?: string | null;
+  bio?: string | null;
+  specialization?: string | null;
+  paymentType?: "per_session" | "monthly" | null;
+  payPerSession?: number | null;
+  monthlySalary?: number | null;
+  ccpNumber?: string | null;
+  ccpKey?: string | null;
+  rip?: string | null;
+  branchId?: number | null;
+  customRoleId?: number | null;
   status?: UpdateUserBodyStatus;
   /** For parent role: student IDs to link */
   studentIds?: number[];
@@ -216,6 +249,8 @@ export const StudentWithDetailsPaymentStatus = {
   partially_paid: "partially_paid",
   overdue: "overdue",
   pending: "pending",
+  cancelled: "cancelled",
+  refunded: "refunded",
 } as const;
 
 export type StudentWithDetails = Student & {
@@ -258,6 +293,8 @@ export const PaymentStatus = {
   partially_paid: "partially_paid",
   overdue: "overdue",
   pending: "pending",
+  cancelled: "cancelled",
+  refunded: "refunded",
 } as const;
 
 export interface Payment {
@@ -265,6 +302,7 @@ export interface Payment {
   studentId: number;
   levelId?: number | null;
   amountDue: number;
+  discount?: number;
   amountPaid: number;
   status: PaymentStatus;
   dueDate: string;
@@ -371,12 +409,15 @@ export const CreatePaymentBodyStatus = {
   partially_paid: "partially_paid",
   overdue: "overdue",
   pending: "pending",
+  cancelled: "cancelled",
+  refunded: "refunded",
 } as const;
 
 export interface CreatePaymentBody {
   studentId: number;
   levelId?: number | null;
   amountDue: number;
+  discount?: number;
   amountPaid: number;
   status: CreatePaymentBodyStatus;
   dueDate: string;
@@ -391,6 +432,8 @@ export const UpdatePaymentBodyStatus = {
   partially_paid: "partially_paid",
   overdue: "overdue",
   pending: "pending",
+  cancelled: "cancelled",
+  refunded: "refunded",
 } as const;
 
 export interface UpdatePaymentBody {
@@ -569,6 +612,11 @@ export const ListUsersRole = {
   parent: "parent",
   psychologist: "psychologist",
   accountant: "accountant",
+  photographer: "photographer",
+  designer: "designer",
+  marketer: "marketer",
+  branch_manager: "branch_manager",
+  receptionist: "receptionist",
 } as const;
 
 export type ListStudentsParams = {
@@ -596,6 +644,8 @@ export const ListPaymentsStatus = {
   partially_paid: "partially_paid",
   overdue: "overdue",
   pending: "pending",
+  cancelled: "cancelled",
+  refunded: "refunded",
 } as const;
 
 export type ListExpensesParams = {

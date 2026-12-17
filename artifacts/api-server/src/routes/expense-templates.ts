@@ -34,8 +34,9 @@ router.post("/expense-templates", requireAuth, requireExpenseTemplateAccess, asy
   }
 
   const { name, category, defaultAmount, branchId } = req.body;
-  if (!name || !category || defaultAmount == null) {
-    res.status(400).json({ error: "name, category, and defaultAmount are required" });
+  const parsedAmount = Number(defaultAmount);
+  if (!name || typeof name !== "string" || !name.trim() || !category || defaultAmount == null || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+    res.status(400).json({ error: "Valid name, category, and positive defaultAmount are required" });
     return;
   }
 
@@ -45,9 +46,9 @@ router.post("/expense-templates", requireAuth, requireExpenseTemplateAccess, asy
   );
 
   const [template] = await db.insert(expenseTemplatesTable).values({
-    name,
+    name: name.trim(),
     category,
-    defaultAmount,
+    defaultAmount: Math.round((parsedAmount + Number.EPSILON) * 100) / 100,
     branchId: resolvedBranchId,
     isActive: true,
   }).returning();
@@ -64,13 +65,27 @@ router.post("/expense-templates/generate", requireAuth, requireExpenseTemplateAc
   }
 
   const { month, amounts } = req.body;
-  if (!month || !Array.isArray(amounts) || amounts.length === 0) {
-    res.status(400).json({ error: "month and amounts[] are required" });
+  if (!month || !/^\d{4}-\d{2}$/.test(String(month)) || !Array.isArray(amounts) || amounts.length === 0) {
+    res.status(400).json({ error: "Valid month (YYYY-MM) and amounts[] are required" });
     return;
   }
-  const [year, mon] = month.split("-");
-  const startDate = `${year}-${mon}-01`;
-  const endDate   = `${year}-${mon}-31`;
+  const [yearNum, monNum] = String(month).split("-").map(Number);
+  if (monNum < 1 || monNum > 12) {
+    res.status(400).json({ error: "Invalid month number" });
+    return;
+  }
+  const monPadded = String(monNum).padStart(2, "0");
+  const lastDay = new Date(Date.UTC(yearNum, monNum, 0)).getUTCDate();
+  const startDate = `${yearNum}-${monPadded}-01`;
+  const endDate   = `${yearNum}-${monPadded}-${String(lastDay).padStart(2, "0")}`;
+
+  for (const item of amounts) {
+    const amt = Number(item?.amount);
+    if (!Number.isFinite(amt) || amt <= 0) {
+      res.status(400).json({ error: "All generated expense amounts must be positive" });
+      return;
+    }
+  }
 
   const skipped: number[] = [];
   const created: unknown[] = [];
@@ -128,9 +143,20 @@ router.put("/expense-templates/:id", requireAuth, requireExpenseTemplateAccess, 
 
   const updates: Record<string, unknown> = {};
   const { name, category, defaultAmount, isActive } = req.body;
-  if (name != null)          updates.name = name;
+  if (name != null) {
+    if (typeof name !== "string" || !name.trim()) {
+      res.status(400).json({ error: "Template name cannot be blank" }); return;
+    }
+    updates.name = name.trim();
+  }
   if (category != null)      updates.category = category;
-  if (defaultAmount != null) updates.defaultAmount = defaultAmount;
+  if (defaultAmount != null) {
+    const parsedDefault = Number(defaultAmount);
+    if (!Number.isFinite(parsedDefault) || parsedDefault <= 0) {
+      res.status(400).json({ error: "defaultAmount must be a positive number" }); return;
+    }
+    updates.defaultAmount = Math.round((parsedDefault + Number.EPSILON) * 100) / 100;
+  }
   if (isActive != null)      updates.isActive = isActive;
 
   const [template] = await db.update(expenseTemplatesTable).set(updates).where(eq(expenseTemplatesTable.id, id)).returning();

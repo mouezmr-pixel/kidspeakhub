@@ -1,6 +1,6 @@
 import { Router, type IRouter, type Request, type Response } from "express";
-import { eq, sql, and, gte, lte, desc, count, ne, isNotNull, or, inArray, type SQL } from "drizzle-orm";
-import { db, studentsTable, usersTable, levelsTable, evaluationsTable, paymentsTable, expensesTable, observationsTable } from "@workspace/db";
+import { eq, sql, and, gte, lte, lt, desc, count, ne, isNotNull, or, inArray, notInArray, type SQL } from "drizzle-orm";
+import { db, roundMoney, studentsTable, usersTable, levelsTable, evaluationsTable, paymentsTable, paymentTransactionsTable, expensesTable, observationsTable } from "@workspace/db";
 import { registrationRequestsTable } from "@workspace/db/schema";
 import { monthOf } from "@workspace/db/helpers";
 import { requireAuth, requireAccess, type AuthUser } from "../middlewares/auth";
@@ -87,11 +87,12 @@ router.get("/dashboard/admin", requireAuth, requireDashboardAdmin, async (req: R
       ? inArray(evaluationsTable.studentId, branchStudentIds)
       : undefined;
 
+  const todayStr = new Date().toISOString().slice(0, 10);
   const overdueBaseCond = or(
     eq(paymentsTable.status, "overdue"),
     and(
       or(eq(paymentsTable.status, "pending"), eq(paymentsTable.status, "partially_paid")),
-      sql`${paymentsTable.dueDate}::date < CURRENT_DATE`
+      lt(paymentsTable.dueDate, todayStr)
     )
   );
 
@@ -125,9 +126,12 @@ router.get("/dashboard/admin", requireAuth, requireDashboardAdmin, async (req: R
       ? db.select({
           total: sql<number>`CAST(SUM(CAST(${paymentsTable.amountPaid} AS REAL)) AS REAL)`,
           pending: sql<number>`CAST(SUM(
-            CAST(${paymentsTable.amountDue} AS REAL)
-            - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0)
-            - CAST(${paymentsTable.amountPaid} AS REAL)
+            CASE
+              WHEN ${paymentsTable.status} IN ('cancelled', 'refunded') THEN 0
+              WHEN (CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0) - CAST(${paymentsTable.amountPaid} AS REAL)) > 0
+                THEN (CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0) - CAST(${paymentsTable.amountPaid} AS REAL))
+              ELSE 0
+            END
           ) AS REAL)`,
         }).from(paymentsTable).where(paymentStudentCond)
       : Promise.resolve([{ total: 0, pending: 0 }]),
@@ -166,17 +170,58 @@ router.get("/dashboard/admin", requireAuth, requireDashboardAdmin, async (req: R
     )
     .groupBy(studentsTable.levelId, levelsTable.name);
 
-  const revenueByMonth = hasBranchStudents
-    ? await db
+  let revenueByMonth: { month: string; revenue: number }[] = [];
+  if (hasBranchStudents) {
+    const [txRows, legacyRows] = await Promise.all([
+      db
         .select({
-          month: monthOf(paymentsTable.createdAt),
-          revenue: sql<number>`CAST(SUM(CAST(${paymentsTable.amountPaid} AS REAL)) AS REAL)`,
+          transactionDate: paymentTransactionsTable.transactionDate,
+          amount: paymentTransactionsTable.amount,
+        })
+        .from(paymentTransactionsTable)
+        .innerJoin(paymentsTable, eq(paymentTransactionsTable.paymentId, paymentsTable.id))
+        .where(paymentStudentCond),
+      db
+        .select({
+          amountPaid: paymentsTable.amountPaid,
+          paidAt: paymentsTable.paidAt,
+          dueDate: paymentsTable.dueDate,
+          createdAt: paymentsTable.createdAt,
         })
         .from(paymentsTable)
-        .where(paymentStudentCond)
-        .groupBy(monthOf(paymentsTable.createdAt))
-        .orderBy(monthOf(paymentsTable.createdAt))
-    : [];
+        .where(
+          paymentStudentCond
+            ? and(
+                paymentStudentCond,
+                sql`CAST(${paymentsTable.amountPaid} AS REAL) > 0`,
+                sql`NOT EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.payment_id = ${paymentsTable.id})`,
+              )
+            : and(
+                sql`CAST(${paymentsTable.amountPaid} AS REAL) > 0`,
+                sql`NOT EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.payment_id = ${paymentsTable.id})`,
+              ),
+        ),
+    ]);
+
+    const monthTotals = new Map<string, number>();
+    for (const row of txRows) {
+      const m = String(row.transactionDate || "").slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(m)) {
+        monthTotals.set(m, roundMoney((monthTotals.get(m) ?? 0) + roundMoney(row.amount)));
+      }
+    }
+    for (const row of legacyRows) {
+      const d = row.paidAt instanceof Date
+        ? row.paidAt.toISOString().slice(0, 7)
+        : String(row.dueDate || row.createdAt || "").slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(d)) {
+        monthTotals.set(d, roundMoney((monthTotals.get(d) ?? 0) + roundMoney(row.amountPaid)));
+      }
+    }
+    revenueByMonth = Array.from(monthTotals.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([month, revenue]) => ({ month, revenue }));
+  }
 
   res.json({
     totalStudents: studentCount?.count ?? 0,
@@ -184,8 +229,8 @@ router.get("/dashboard/admin", requireAuth, requireDashboardAdmin, async (req: R
     stoppedStudents: stoppedCount?.count ?? 0,
     graduatedStudents: graduatedCount?.count ?? 0,
     pendingRegistrations: pendingRegCount?.count ?? 0,
-    totalRevenue: revenue?.total ?? 0,
-    pendingRevenue: revenue?.pending ?? 0,
+    totalRevenue: roundMoney(revenue?.total ?? 0),
+    pendingRevenue: roundMoney(revenue?.pending ?? 0),
     totalLevels: levelCount?.count ?? 0,
     totalTeachers: teacherCount?.count ?? 0,
     totalParents: parentCount?.count ?? 0,
@@ -197,10 +242,7 @@ router.get("/dashboard/admin", requireAuth, requireDashboardAdmin, async (req: R
       levelName: s.levelName ?? "Unknown",
       count: s.count,
     })),
-    revenueByMonth: revenueByMonth.map((r) => ({
-      month: r.month,
-      revenue: r.revenue ?? 0,
-    })),
+    revenueByMonth,
   });
 });
 
@@ -220,7 +262,8 @@ router.get("/dashboard/revenue", requireAuth, requireDashboardRevenue, async (re
     return;
   }
   const startDate = `${year}-${String(monthNum).padStart(2, "0")}-01`;
-  const endDate = new Date(year, monthNum, 0).toISOString().slice(0, 10);
+  const daysInMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+  const endDate = `${year}-${String(monthNum).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
 
   if (scoped && !user.branchId) {
     res.json({
@@ -238,14 +281,33 @@ router.get("/dashboard/revenue", requireAuth, requireDashboardRevenue, async (re
   const branchStudentIds = scoped ? await getBranchStudentIds(user.branchId!) : null;
   const hasBranchStudents = branchStudentIds === null || branchStudentIds.length > 0;
 
-  const baseDateRange = and(
+  const dueBaseRange = and(
     gte(paymentsTable.dueDate, startDate),
     lte(paymentsTable.dueDate, endDate),
+    notInArray(paymentsTable.status, ["cancelled", "refunded"]),
   );
-  const paymentWhere =
+  const dueWhere =
     branchStudentIds !== null && branchStudentIds.length > 0
-      ? and(baseDateRange, inArray(paymentsTable.studentId, branchStudentIds))
-      : baseDateRange;
+      ? and(dueBaseRange, inArray(paymentsTable.studentId, branchStudentIds))
+      : dueBaseRange;
+
+  const txRangeCond = and(
+    gte(paymentTransactionsTable.transactionDate, startDate),
+    lte(paymentTransactionsTable.transactionDate, endDate),
+    branchStudentIds !== null && branchStudentIds.length > 0
+      ? inArray(paymentsTable.studentId, branchStudentIds)
+      : undefined,
+  );
+
+  const legacyCollectedCond = and(
+    gte(paymentsTable.dueDate, startDate),
+    lte(paymentsTable.dueDate, endDate),
+    sql`CAST(${paymentsTable.amountPaid} AS REAL) > 0`,
+    sql`NOT EXISTS (SELECT 1 FROM payment_transactions pt WHERE pt.payment_id = ${paymentsTable.id})`,
+    branchStudentIds !== null && branchStudentIds.length > 0
+      ? inArray(paymentsTable.studentId, branchStudentIds)
+      : undefined,
+  );
 
   const expenseWhere = scoped
     ? and(
@@ -258,16 +320,61 @@ router.get("/dashboard/revenue", requireAuth, requireDashboardRevenue, async (re
         lte(expensesTable.expenseDate, endDate),
       );
 
-  const [totals, revenueByLevel, statusCounts, [expenseTotal]] = await Promise.all([
+  const [dueTotals, txCollectedTotals, legacyCollectedTotals, dueByLevel, txByLevel, legacyByLevel, statusCounts, [expenseTotal]] = await Promise.all([
+    hasBranchStudents
+      ? db
+          .select({
+            due: sql<number>`CAST(SUM(CASE WHEN (CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0)) > 0 THEN (CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0)) ELSE 0 END) AS REAL)`,
+          })
+          .from(paymentsTable)
+          .where(dueWhere)
+      : Promise.resolve([{ due: 0 }]),
+
+    hasBranchStudents
+      ? db
+          .select({
+            collected: sql<number>`CAST(SUM(CAST(${paymentTransactionsTable.amount} AS REAL)) AS REAL)`,
+          })
+          .from(paymentTransactionsTable)
+          .innerJoin(paymentsTable, eq(paymentTransactionsTable.paymentId, paymentsTable.id))
+          .where(txRangeCond)
+      : Promise.resolve([{ collected: 0 }]),
+
     hasBranchStudents
       ? db
           .select({
             collected: sql<number>`CAST(SUM(CAST(${paymentsTable.amountPaid} AS REAL)) AS REAL)`,
-            due: sql<number>`CAST(SUM(CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0)) AS REAL)`,
           })
           .from(paymentsTable)
-          .where(paymentWhere)
-      : Promise.resolve([{ collected: 0, due: 0 }]),
+          .where(legacyCollectedCond)
+      : Promise.resolve([{ collected: 0 }]),
+
+    hasBranchStudents
+      ? db
+          .select({
+            levelId: paymentsTable.levelId,
+            levelName: levelsTable.name,
+            due: sql<number>`CAST(SUM(CASE WHEN (CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0)) > 0 THEN (CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0)) ELSE 0 END) AS REAL)`,
+          })
+          .from(paymentsTable)
+          .innerJoin(levelsTable, eq(paymentsTable.levelId, levelsTable.id))
+          .where(and(dueWhere, isNotNull(paymentsTable.levelId)))
+          .groupBy(paymentsTable.levelId, levelsTable.name)
+      : Promise.resolve([]),
+
+    hasBranchStudents
+      ? db
+          .select({
+            levelId: paymentsTable.levelId,
+            levelName: levelsTable.name,
+            collected: sql<number>`CAST(SUM(CAST(${paymentTransactionsTable.amount} AS REAL)) AS REAL)`,
+          })
+          .from(paymentTransactionsTable)
+          .innerJoin(paymentsTable, eq(paymentTransactionsTable.paymentId, paymentsTable.id))
+          .innerJoin(levelsTable, eq(paymentsTable.levelId, levelsTable.id))
+          .where(and(txRangeCond, isNotNull(paymentsTable.levelId)))
+          .groupBy(paymentsTable.levelId, levelsTable.name)
+      : Promise.resolve([]),
 
     hasBranchStudents
       ? db
@@ -275,11 +382,10 @@ router.get("/dashboard/revenue", requireAuth, requireDashboardRevenue, async (re
             levelId: paymentsTable.levelId,
             levelName: levelsTable.name,
             collected: sql<number>`CAST(SUM(CAST(${paymentsTable.amountPaid} AS REAL)) AS REAL)`,
-            due: sql<number>`CAST(SUM(CAST(${paymentsTable.amountDue} AS REAL) - COALESCE(CAST(${paymentsTable.discount} AS REAL), 0)) AS REAL)`,
           })
           .from(paymentsTable)
           .innerJoin(levelsTable, eq(paymentsTable.levelId, levelsTable.id))
-          .where(and(paymentWhere, isNotNull(paymentsTable.levelId)))
+          .where(and(legacyCollectedCond, isNotNull(paymentsTable.levelId)))
           .groupBy(paymentsTable.levelId, levelsTable.name)
       : Promise.resolve([]),
 
@@ -292,7 +398,7 @@ router.get("/dashboard/revenue", requireAuth, requireDashboardRevenue, async (re
             pending: sql<number>`CAST(SUM(CASE WHEN ${paymentsTable.status} = 'pending' THEN 1 ELSE 0 END) AS INTEGER)`,
           })
           .from(paymentsTable)
-          .where(paymentWhere)
+          .where(dueWhere)
       : Promise.resolve([{ paid: 0, partially_paid: 0, overdue: 0, pending: 0 }]),
 
     db
@@ -303,23 +409,40 @@ router.get("/dashboard/revenue", requireAuth, requireDashboardRevenue, async (re
       .where(expenseWhere),
   ]);
 
-  const totalCollected = totals[0]?.collected ?? 0;
-  const totalDue = totals[0]?.due ?? 0;
-  const totalExpenses = expenseTotal?.total ?? 0;
+  const totalCollected = roundMoney(roundMoney(txCollectedTotals[0]?.collected ?? 0) + roundMoney(legacyCollectedTotals[0]?.collected ?? 0));
+  const totalDue = roundMoney(dueTotals[0]?.due ?? 0);
+  const totalExpenses = roundMoney(expenseTotal?.total ?? 0);
   const statusBreakdown = statusCounts[0] ?? { paid: 0, partially_paid: 0, overdue: 0, pending: 0 };
+
+  const levelMap = new Map<number, { levelId: number; levelName: string; collected: number; due: number }>();
+  for (const r of dueByLevel) {
+    if (r.levelId == null) continue;
+    levelMap.set(r.levelId, {
+      levelId: r.levelId,
+      levelName: r.levelName ?? "Unknown",
+      collected: 0,
+      due: roundMoney(r.due ?? 0),
+    });
+  }
+  for (const r of [...txByLevel, ...legacyByLevel]) {
+    if (r.levelId == null) continue;
+    const entry = levelMap.get(r.levelId) ?? {
+      levelId: r.levelId,
+      levelName: r.levelName ?? "Unknown",
+      collected: 0,
+      due: 0,
+    };
+    entry.collected = roundMoney(entry.collected + roundMoney(r.collected ?? 0));
+    levelMap.set(r.levelId, entry);
+  }
 
   res.json({
     month,
     totalCollected,
     totalDue,
     totalExpenses,
-    netRevenue: totalCollected - totalExpenses,
-    revenueByLevel: revenueByLevel.map((r) => ({
-      levelId: r.levelId,
-      levelName: r.levelName ?? "Unknown",
-      collected: r.collected ?? 0,
-      due: r.due ?? 0,
-    })),
+    netRevenue: roundMoney(totalCollected - totalExpenses),
+    revenueByLevel: Array.from(levelMap.values()),
     paymentStatusBreakdown: {
       paid: statusBreakdown.paid ?? 0,
       partially_paid: statusBreakdown.partially_paid ?? 0,
@@ -511,8 +634,8 @@ router.get("/dashboard/pending-payments", requireAuth, requireDashboardPendingPa
     .from(paymentsTable)
     .where(
       branchStudentIds !== null
-        ? and(ne(paymentsTable.status, "paid"), inArray(paymentsTable.studentId, branchStudentIds))
-        : ne(paymentsTable.status, "paid")
+        ? and(notInArray(paymentsTable.status, ["paid", "cancelled", "refunded"]), inArray(paymentsTable.studentId, branchStudentIds))
+        : notInArray(paymentsTable.status, ["paid", "cancelled", "refunded"])
     )
     .orderBy(paymentsTable.dueDate);
 
@@ -524,8 +647,11 @@ router.get("/dashboard/pending-payments", requireAuth, requireDashboardPendingPa
 
   const now = new Date();
   const result = payments.map(p => {
-    const amountDue = p.amountDue;
-    const amountPaid = p.amountPaid;
+    const amountDue = roundMoney(p.amountDue);
+    const discount = roundMoney(p.discount ?? 0);
+    const amountPaid = roundMoney(p.amountPaid);
+    const netTotal = roundMoney(Math.max(0, amountDue - discount));
+    const balance = roundMoney(Math.max(0, netTotal - amountPaid));
     const dueDate = new Date(p.dueDate);
     const daysOverdue = p.status === "overdue" ? Math.floor((now.getTime() - dueDate.getTime()) / (1000 * 60 * 60 * 24)) : null;
 
@@ -535,8 +661,10 @@ router.get("/dashboard/pending-payments", requireAuth, requireDashboardPendingPa
       studentName: studentsMap.find(s => s.id === p.studentId)?.name ?? "Unknown",
       levelName: p.levelId ? levelsMap.find(l => l.id === p.levelId)?.name ?? null : null,
       amountDue,
+      discount,
+      netTotal,
       amountPaid,
-      balance: amountDue - amountPaid,
+      balance,
       status: p.status,
       dueDate: p.dueDate,
       daysOverdue,
